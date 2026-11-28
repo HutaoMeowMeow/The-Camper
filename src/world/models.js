@@ -1,0 +1,80 @@
+// Blender hand-off. Export an optimized GLB (Y-up, metres, origin at the object's base,
+// facing +Z), drop it in public/models/ and set its URL here, e.g. pine: '/models/pine.glb'.
+// - Instanced kinds (trees, bushes, ferns, grass) use the GLB's first mesh: geometry + material.
+// - Landmarks (tent, cabin, ...) are cloned whole at each placement; colliders stay procedural.
+// null keeps the procedural stand-in, so the game always runs with no assets at all.
+export const MODEL_URLS = {
+  pine: null,
+  spruce: null,
+  birch: null,
+  dead: null,
+  bush: null,
+  fern: null,
+  grass: null,
+  tent: '/models/camping_tent.glb', // used by one camp tent only (props.js camp())
+  cabin: null,
+  rangerStation: null,
+  watchtower: null,
+  car: null,
+  // Camping pack (props.js Builder.place): cloned whole, or one named piece (firewood, supplies).
+  backpack: '/models/camping_backpack.glb',
+  sleepingBag: '/models/sleeping_bag.glb',
+  lantern: '/models/camping_lantern.glb',
+  chair: '/models/camping_chair.glb',
+  cooler: '/models/camping_cooler.glb',
+  axe: '/models/camping_axe.glb',
+  firewood: '/models/firewood.glb',
+  supplies: '/models/camping_supplies.glb',
+};
+
+// shortcut: one fixed timeout for every model, so a stalled request can't hang the loading screen; raise it if GLBs grow large.
+const MODEL_TIMEOUT_MS = 20000;
+
+/**
+ * Loads every configured model; failures fall back to procedural geometry instead of stopping the game.
+ * onProgress(fraction 0..1) reports bytes downloaded per model, averaged; a model counts as done once loaded or failed.
+ */
+export async function loadModels(urls = MODEL_URLS, onProgress = () => {}) {
+  const models = new Map();
+  const entries = Object.entries(urls).filter(([, url]) => url);
+  if (entries.length === 0) {
+    onProgress(1);
+    return models;
+  }
+
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+  const loader = new GLTFLoader();
+  const done = entries.map(() => 0);
+  const report = (i, fraction) => {
+    done[i] = fraction;
+    onProgress(done.reduce((sum, f) => sum + f, 0) / done.length);
+  };
+  await Promise.all(entries.map(async ([id, url], i) => {
+    let timer;
+    try {
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`timed out after ${MODEL_TIMEOUT_MS / 1000} s`)), MODEL_TIMEOUT_MS);
+      });
+      // Download is 95% of a model's share; parsing finishes it.
+      const progress = (e) => { if (e.lengthComputable) report(i, 0.95 * (e.loaded / e.total)); };
+      models.set(id, (await Promise.race([loader.loadAsync(url, progress), timeout])).scene);
+    } catch (error) {
+      console.warn(`Model "${id}" failed to load from ${url}; using the procedural version.`, error);
+    } finally {
+      clearTimeout(timer);
+    }
+    report(i, 1);
+  }));
+  return models;
+}
+
+/** The first mesh of a loaded model with its node transform baked in, for InstancedMesh kinds. */
+export function instancedModel(models, id) {
+  const root = models.get(id);
+  if (!root) return null;
+  root.updateMatrixWorld(true);
+  let mesh = null;
+  root.traverse((o) => { if (!mesh && o.isMesh) mesh = o; });
+  if (!mesh) return null;
+  return { geometry: mesh.geometry.clone().applyMatrix4(mesh.matrixWorld), material: mesh.material };
+}

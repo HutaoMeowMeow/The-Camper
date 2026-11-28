@@ -1,0 +1,320 @@
+:root {
+  --fg: #d8d2c4;
+  --dim: #8a8478;
+  --faint: #6a655e;
+  --accent: #a3302a;
+  --bg: #040405;
+  font-family: Georgia, 'Times New Roman', serif;
+  color: var(--fg);
+  background: var(--bg);
+}
+
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+
+html, body, #app { height: 100%; overflow: hidden; }
+body { background: var(--bg); }
+
+canvas { position: fixed; inset: 0; display: block; }
+
+/* Cheap CSS vignette instead of a post-processing pass. */
+.vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 45%, rgba(0, 0, 0, 0.78) 100%);
+}
+
+.crosshair {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  margin: -2px 0 0 -2px;
+  border-radius: 50%;
+  background: rgba(230, 225, 210, 0.55);
+}
+
+.flashlight-status {
+  position: fixed;
+  left: 24px;
+  bottom: 20px;
+  font: 12px/1 ui-monospace, Consolas, monospace;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+#flashlight-state { color: var(--fg); }
+.flashlight-status.off #flashlight-state { color: var(--accent); }
+
+/* Caption: what the player sees or reads; quiet, low on screen, fades in and out. */
+.caption {
+  position: fixed;
+  left: 50%;
+  bottom: 14%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 32px);
+  text-align: center;
+  font-style: italic;
+  font-size: 1.05rem;
+  letter-spacing: 0.06em;
+  color: var(--fg);
+  text-shadow: 0 0 12px rgba(0, 0, 0, 0.9);
+  opacity: 0;
+  transition: opacity 1.6s ease;
+  pointer-events: none;
+}
+.caption.is-shown { opacity: 0.85; }
+
+/* Objective tracker, top left and clear of the crosshair: bright when it changes, then a dim reminder. */
+.tracker {
+  position: fixed;
+  left: 24px;
+  top: 22px;
+  max-width: min(340px, calc(100% - 48px));
+  text-shadow: 0 0 10px rgba(0, 0, 0, 0.95);
+  opacity: 0.5;
+  transition: opacity 2.5s ease;
+  pointer-events: none;
+}
+.tracker.is-fresh { opacity: 1; transition-duration: 0.4s; animation: tracker-in 0.9s ease; }
+.tracker-label, .notice-label {
+  font: 11px/1 ui-monospace, Consolas, monospace;
+  letter-spacing: 0.25em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.tracker-title { margin-top: 0.45rem; font-size: 1rem; letter-spacing: 0.04em; }
+.tracker-detail { margin-top: 0.3rem; font-size: 0.85rem; font-style: italic; color: var(--dim); line-height: 1.4; }
+.tracker-progress { font: 11px ui-monospace, Consolas, monospace; font-style: normal; color: var(--fg); margin-left: 0.4em; }
+@keyframes tracker-in { from { transform: translateX(-8px); opacity: 0; } }
+
+/* "Objective completed" line, upper centre (well above the crosshair). */
+.notice {
+  position: fixed;
+  left: 50%;
+  top: 12vh;
+  transform: translateX(-50%);
+  max-width: calc(100% - 32px);
+  text-align: center;
+  text-shadow: 0 0 12px rgba(0, 0, 0, 0.95);
+  opacity: 0;
+  transition: opacity 0.9s ease;
+  pointer-events: none;
+}
+.notice.is-shown { opacity: 0.9; }
+.notice-label { color: var(--accent); }
+.notice-text { margin-top: 0.5rem; font-size: 1.15rem; letter-spacing: 0.08em; }
+
+/* Examine prompt just under the crosshair. */
+.prompt {
+  position: fixed;
+  left: 50%;
+  top: calc(50% + 34px);
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font: 12px/1 ui-monospace, Consolas, monospace;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--fg);
+  background: rgba(4, 4, 5, 0.5); /* stays legible over the fire */
+  padding: 6px 10px;
+  text-shadow: 0 0 8px rgba(0, 0, 0, 0.95);
+  pointer-events: none;
+}
+.prompt kbd, .journal .note kbd {
+  font: inherit;
+  color: var(--fg);
+  border: 1px solid var(--faint);
+  padding: 0.15em 0.45em;
+  margin-right: 0.4em;
+}
+
+/* Opening cinematic: black dips between cuts, letterbox bars, skip hint. */
+.fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; }
+.cinematic { position: fixed; inset: 0; pointer-events: none; }
+.cinematic::before, .cinematic::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 11vh;
+  background: #000;
+}
+.cinematic::before { top: 0; }
+.cinematic::after { bottom: 0; }
+.skip-hint {
+  position: absolute;
+  right: 24px;
+  bottom: calc(11vh + 14px);
+  font: 11px/1 ui-monospace, Consolas, monospace;
+  letter-spacing: 0.25em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.skip-hint kbd { font: inherit; color: var(--dim); margin-right: 0.6em; }
+
+/* Menu: left column over the live forest render; the gradient keeps text legible without hiding the scene. */
+.menu {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  padding: 32px 16px 32px clamp(16px, 8vw, 128px);
+  overflow-y: auto;
+  background: linear-gradient(90deg, rgba(4, 4, 5, 0.9) 0%, rgba(4, 4, 5, 0.6) 34%, rgba(4, 4, 5, 0) 68%);
+  animation: fade-in 1.2s ease; /* no fill, so .is-leaving's opacity transition isn't overridden */
+  transition: opacity 0.6s ease;
+}
+.menu.is-paused { background-color: rgba(3, 3, 4, 0.55); }
+.menu.is-leaving { opacity: 0; pointer-events: none; }
+.menu .fog { z-index: -1; }
+
+.menu-panel { position: relative; width: min(440px, 100%); margin: auto 0; }
+
+.menu .game-title {
+  margin: 0;
+  font-size: clamp(2.4rem, 6.5vw, 4.8rem);
+  line-height: 1.05;
+  letter-spacing: 0.2em;
+  text-indent: 0;
+  animation: flicker 7s infinite;
+}
+
+.subtitle { color: var(--dim); font-style: italic; margin: 1rem 0 2.6rem; max-width: 30ch; line-height: 1.5; }
+
+.view-label {
+  margin-bottom: 1rem;
+  font: 11px/1 ui-monospace, Consolas, monospace;
+  font-weight: normal;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.menu-view { display: flex; flex-direction: column; align-items: flex-start; }
+
+.menu-view button {
+  position: relative;
+  padding: 0.55rem 0;
+  font: inherit;
+  font-size: 1.05rem;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  text-align: left;
+  color: var(--dim);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  transition: color 0.25s, padding-left 0.35s ease;
+}
+.menu-view button::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 0;
+  height: 1px;
+  background: var(--accent);
+  box-shadow: 0 0 6px rgba(163, 48, 42, 0.8);
+  transition: width 0.35s ease;
+}
+.menu-view button:not(:disabled):hover,
+.menu-view button:focus-visible {
+  color: var(--fg);
+  padding-left: 2.4rem;
+  outline: none;
+}
+.menu-view button:not(:disabled):hover::before,
+.menu-view button:focus-visible::before { width: 1.7rem; }
+.menu-view button:disabled { color: var(--faint); opacity: 0.55; cursor: default; }
+.menu-view button small { margin-left: 0.9rem; font-size: 0.6rem; letter-spacing: 0.18em; }
+.menu-view [data-action='back'] { margin-top: 1.2rem; }
+
+.settings fieldset { width: 100%; padding: 0; margin: 0 0 1rem; border: 0; }
+.settings legend {
+  margin-bottom: 0.7rem;
+  font: 11px/1 ui-monospace, Consolas, monospace;
+  letter-spacing: 0.25em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.settings label {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.4rem 1rem;
+  margin-bottom: 0.7rem;
+  font-size: 0.95rem;
+  color: var(--fg);
+}
+.settings label > input[type='range'], .settings label > select { grid-column: 1 / -1; }
+.settings label.check { display: flex; align-items: center; gap: 0.6rem; cursor: pointer; }
+.settings output { font: 12px ui-monospace, Consolas, monospace; color: var(--dim); }
+.settings input { accent-color: var(--accent); }
+.settings input[type='range'] { width: 100%; }
+.settings select {
+  font: inherit;
+  padding: 0.35rem 0.5rem;
+  color: var(--fg);
+  background: #111214;
+  border: 1px solid rgba(216, 210, 196, 0.2);
+}
+.settings :is(input, select):focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+
+.controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.4rem 1.5rem;
+  margin-top: 0.4rem;
+  font: 12px ui-monospace, Consolas, monospace;
+  color: var(--dim);
+}
+.controls div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 0.3rem;
+  border-bottom: 1px solid rgba(216, 210, 196, 0.08);
+}
+.controls dt { color: var(--fg); }
+.controls dd { margin: 0; }
+
+.credits dl { display: grid; gap: 1rem; margin-bottom: 0.6rem; }
+.credits dt { font: 11px ui-monospace, Consolas, monospace; letter-spacing: 0.25em; text-transform: uppercase; color: var(--faint); }
+.credits dd { margin: 0.25rem 0 0; color: var(--fg); }
+
+.journal-body { width: 100%; max-height: min(40vh, 440px); overflow-y: auto; margin-bottom: 0.6rem; scrollbar-width: thin; scrollbar-color: var(--faint) transparent; }
+.journal-body h3 {
+  margin: 1.1rem 0 0.4rem;
+  font: 11px ui-monospace, Consolas, monospace;
+  font-weight: normal;
+  letter-spacing: 0.25em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.journal-body h3:first-child { margin-top: 0; }
+.journal-title { color: var(--fg); margin-top: 0.5rem; }
+.journal-detail { color: var(--dim); font-style: italic; font-size: 0.9rem; line-height: 1.45; margin-top: 0.15rem; }
+.journal-body ul { list-style: none; padding: 0; margin-top: 0.3rem; color: var(--dim); font-size: 0.9rem; }
+.journal-body li { margin-top: 0.2rem; }
+.journal-body li::before { content: '□'; margin-right: 0.6em; color: var(--faint); }
+.journal-body li.done { color: var(--faint); text-decoration: line-through; }
+.journal-body li.done::before { content: '■'; }
+.journal-done { color: var(--faint); font-size: 0.9rem; margin-top: 0.2rem; }
+
+.hint { min-height: 1.3em; margin-top: 1.4rem; color: #c8645a; font-size: 0.9rem; }
+
+.note { margin-top: 0.6rem; font-size: 0.8rem; color: var(--faint); }
+
+@keyframes flicker {
+  0%, 92%, 100% { opacity: 1; }
+  93% { opacity: 0.4; }
+  94% { opacity: 1; }
+  96% { opacity: 0.6; }
+}
+@keyframes fade-in { from { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .menu .game-title, .menu, .tracker.is-fresh { animation: none; }
+}
