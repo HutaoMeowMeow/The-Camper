@@ -89,3 +89,50 @@ export function segmentCrossesBox(c, ax, az, bx, bz) {
   }
   return true;
 }
+
+/**
+ * Where segment a -> b first touches collider c grown by `pad`: the fraction 0..1 along it, 0 if a starts inside, -1 if it misses.
+ * Allocation-free, for per-frame steering feelers and sight lines.
+ */
+export function segmentHit(c, ax, az, bx, bz, pad = 0) {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const ox = ax - c.x;
+  const oz = az - c.z;
+  if (c.r !== undefined) {
+    const r = c.r + pad;
+    const k = ox * ox + oz * oz - r * r;
+    if (k <= 0) return 0;
+    const b = ox * dx + oz * dz;
+    const disc = b * b - (dx * dx + dz * dz) * k;
+    if (b >= 0 || disc < 0) return -1; // heading away, or passes wide
+    const t = (-b - Math.sqrt(disc)) / (dx * dx + dz * dz);
+    return t <= 1 ? t : -1;
+  }
+  // Slab test in the box's frame, as segmentCrossesBox.
+  const x0 = ox * c.cos - oz * c.sin;
+  const z0 = ox * c.sin + oz * c.cos;
+  const ux = dx * c.cos - dz * c.sin;
+  const uz = dx * c.sin + dz * c.cos;
+  const hx = c.hx + pad;
+  const hz = c.hz + pad;
+  let enter = 0;
+  let exit = 1;
+  if (Math.abs(ux) < 1e-9) {
+    if (Math.abs(x0) > hx) return -1;
+  } else {
+    const a = (-hx - x0) / ux;
+    const b = (hx - x0) / ux;
+    enter = Math.max(enter, Math.min(a, b));
+    exit = Math.min(exit, Math.max(a, b));
+  }
+  if (Math.abs(uz) < 1e-9) {
+    if (Math.abs(z0) > hz) return -1;
+  } else {
+    const a = (-hz - z0) / uz;
+    const b = (hz - z0) / uz;
+    enter = Math.max(enter, Math.min(a, b));
+    exit = Math.min(exit, Math.max(a, b));
+  }
+  return enter <= exit ? enter : -1;
+}

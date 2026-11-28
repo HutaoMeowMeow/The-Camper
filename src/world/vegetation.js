@@ -142,14 +142,14 @@ export function scatterVegetation(batcher, colliders, clear, rand) {
       } else if (r < p + 0.16) {
         const s = 0.4 + rand() * 1.1;
         batcher.add('ico', x, heightAt(x, z) + s * 0.15, z, s * 1.3, s * 0.8, s, rand() * TAU, rand() * 0.4, 0, tint(rand, 0.42));
-        if (s > 0.9) colliders.push(createCircleCollider(x, z, s * 0.55));
+        if (s > 0.9) colliders.push({ ...createCircleCollider(x, z, s * 0.55), h: s }); // h: low enough to see over
       } else if (r < p + 0.175 && !border) {
         // Fallen tree: lies along its yaw; the collider matches the trunk.
         const length = 5 + rand() * 5;
         const yaw = rand() * TAU;
         const radius = 0.18 + rand() * 0.12;
         batcher.add('cyl', x, heightAt(x, z) + radius * 0.7, z, radius * 2, length, radius * 2, yaw, 0, Math.PI / 2, tint(rand, 0.3));
-        colliders.push(createCollider(x, z, length, radius * 2, yaw));
+        colliders.push({ ...createCollider(x, z, length, radius * 2, yaw), h: radius * 2 });
       }
     }
   }

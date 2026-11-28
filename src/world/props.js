@@ -505,7 +505,7 @@ function lake(b) {
   // The GLB flame alone is a 2 cm speck from shore; a mantle glow inside the glass keeps the old beacon.
   if (b.place('lantern', () => b.group(LANTERN(true), -4, 0.35, 0.5), -4, 0.35, 0.5)) b.put('glowIco', C.warm, -4, 0.48, 0.5, 0.075, 0.085, 0.075);
   b.platform(0, 0, 9, 1.6, 0.35);
-  b.colliders.push(createCircleCollider(LAKE.x, LAKE.z, 12)); // deep water
+  b.colliders.push({ ...createCircleCollider(LAKE.x, LAKE.z, 12), h: 0 }); // deep water: blocks walking, not sight
 
   // An upturned rowboat on the shore.
   b.frame(-31, -12, 0.6).put('prism', C.boat, 0, -0.05, 0, 1.3, 0.5, 3.2);

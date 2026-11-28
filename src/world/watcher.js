@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { resolveCollisions } from './collision.js';
+import { resolveCollisions, segmentHit } from './collision.js';
 
 // The in-game Watcher, plus the eyeshine and warm-up helpers tools/watcher-preview shares.
 
@@ -18,6 +18,15 @@ const BEHAVIOURS = { idle: 'Idle', watch: 'Idle', search: 'Search', walk: 'Walk'
 const TURN_RATE = 5; // 1/s, exponential
 const RADIUS = 0.35;
 const ARRIVE = 0.05;
+// Free movement only (with colliders): steering round obstacles, and noticing when it gets nowhere.
+const NEAR = 8; // m: colliders gathered round it for push-out and feelers
+const GATHER_EVERY = 0.5; // s: at Run speed it covers 3 m of the 8 in that time
+const FEELER = 1.5;
+// Headings tried when the straight one is blocked (radians off the goal), all on the side it last went before the other,
+// so it doesn't dither in front of something wide.
+const STEER = [0.4, 0.8, 1.2, 1.6, 2.1];
+const STUCK_TIME = 2; // s without covering 0.3 m: blocked, so it tries round the other side
+const DETOUR = 12; // m walked without getting 0.3 m closer: a detour that isn't working (pacing in a dead end)
 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -38,6 +47,15 @@ export class Watcher extends THREE.Group {
     this.actions = new Map();
     this.current = null;
     this.mixer = null;
+    this.near = [];
+    this.gatherIn = 0;
+    this.side = 1;
+    this.anchor = new THREE.Vector3();
+    this.last = new THREE.Vector3();
+    this.best = Infinity; // closest it has got to the goal since it last made progress
+    this.travel = 0; // walked since then
+    this.stuckFor = 0;
+    this.stuck = false; // set when blocked (STUCK_TIME) or a detour fails (DETOUR); cleared on progress or a change of behaviour
     if (!source.animations?.length) {
       this.add(source);
       return;
@@ -76,6 +94,7 @@ export class Watcher extends THREE.Group {
   show(state, x, z) {
     this.visible = true;
     this.snap = true;
+    this.gatherIn = 0;
     this.state = null;
     this.behave(state, x, z, 0);
   }
@@ -86,6 +105,11 @@ export class Watcher extends THREE.Group {
     if (state === 'hide') this.visible = false;
     if (state === this.state) return;
     this.state = state;
+    this.stuck = false;
+    this.stuckFor = this.travel = 0;
+    this.best = Infinity;
+    this.anchor.copy(this.position);
+    this.last.copy(this.position);
     if (state !== 'hide') this.play(BEHAVIOURS[state], fade);
   }
 
@@ -99,23 +123,92 @@ export class Watcher extends THREE.Group {
     if (speed && d <= ARRIVE) this.behave('idle');
     else if ((speed || this.state === 'watch') && d > ARRIVE) {
       const yaw = 2 * Math.atan2(this.quaternion.y, this.quaternion.w); // only ever turned about Y (lookAt included)
-      const error = wrap(Math.atan2(dx, dz) - yaw);
+      const want = speed && this.colliders ? this.steer(dt, dx, dz, d) : Math.atan2(dx, dz);
+      const error = wrap(want - yaw);
       const turn = this.snap ? error : error * (1 - Math.exp(-TURN_RATE * dt));
       this.rotation.set(0, yaw + turn, 0);
       if (speed) {
         // Slows while still turning, and the clip with it, so the feet don't skate sideways.
         const k = Math.max(0, Math.cos(error - turn));
         const step = Math.min(d, speed * k * dt);
-        p.x += (dx / d) * step;
-        p.z += (dz / d) * step;
-        // shortcut: pushed out of trunks, no pathfinding; it can stall against a long log. Add steering when it hunts.
-        if (this.colliders) resolveCollisions(p, RADIUS, this.colliders);
+        if (this.colliders) {
+          // shortcut: feelers and push-out, no pathfinding; a deep dead end can still trap it (stuck tells the AI).
+          p.x += Math.sin(want) * step;
+          p.z += Math.cos(want) * step;
+          resolveCollisions(p, RADIUS, this.near);
+          this.track(dt, d);
+        } else {
+          p.x += (dx / d) * step;
+          p.z += (dz / d) * step;
+        }
         p.y = this.ground(p.x, p.z);
         if (this.current) this.current.timeScale = k;
       }
     }
     this.snap = false;
     this.mixer?.update(dt);
+  }
+
+  /** The heading to walk: toward the goal, or the first one off it whose feeler is clear. */
+  steer(dt, dx, dz, d) {
+    if ((this.gatherIn -= dt) <= 0) {
+      this.gatherIn = GATHER_EVERY;
+      this.gatherNear();
+    }
+    const p = this.position;
+    const goal = Math.atan2(dx, dz);
+    const reach = Math.min(FEELER, d);
+    if (!this.blocked(p.x, p.z, p.x + Math.sin(goal) * reach, p.z + Math.cos(goal) * reach)) return goal;
+    for (let flip = 0; flip < 2; flip++) {
+      const side = flip ? -this.side : this.side;
+      for (const offset of STEER) {
+        const h = goal + offset * side;
+        if (this.blocked(p.x, p.z, p.x + Math.sin(h) * reach, p.z + Math.cos(h) * reach)) continue;
+        this.side = side;
+        return h;
+      }
+    }
+    return goal; // boxed in: push-out and the stuck check take over
+  }
+
+  blocked(ax, az, bx, bz) {
+    for (const c of this.near) if (segmentHit(c, ax, az, bx, bz, RADIUS * 0.9) >= 0) return true;
+    return false;
+  }
+
+  gatherNear() {
+    const p = this.position;
+    let n = 0;
+    for (const c of this.colliders) {
+      const reach = NEAR + c.bound;
+      if (Math.abs(c.x - p.x) < reach && Math.abs(c.z - p.z) < reach) this.near[n++] = c;
+    }
+    this.near.length = n;
+  }
+
+  track(dt, d) {
+    const p = this.position;
+    this.travel += Math.hypot(p.x - this.last.x, p.z - this.last.z);
+    this.last.copy(p);
+    if (d < this.best - 0.3) {
+      this.best = d;
+      this.travel = 0;
+      this.stuck = false;
+    } else if (this.travel > DETOUR) {
+      this.stuck = true;
+      this.best = d;
+      this.travel = 0;
+    }
+    const mx = p.x - this.anchor.x;
+    const mz = p.z - this.anchor.z;
+    if (mx * mx + mz * mz > 0.09) {
+      this.anchor.copy(p);
+      this.stuckFor = 0;
+    } else if ((this.stuckFor += dt) > STUCK_TIME) {
+      this.stuck = true;
+      this.stuckFor = 0;
+      this.side = -this.side; // try round the other way
+    }
   }
 
   /** Called by Game.dispose's scene traversal. */

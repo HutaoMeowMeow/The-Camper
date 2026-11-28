@@ -36,7 +36,7 @@ export class Game {
     this.titleTo = new THREE.Vector3(...TITLE_SHOT.to);
     // One GLB load; each appearance gets its own skinned clone and mixer. The capsule stands in if the GLB failed.
     const watcherModel = models.get('watcher');
-    const watcher = () => new Watcher(watcherModel ?? createFigure(0x060606), { light: this.flashlight.light, ground });
+    const watcher = (colliders) => new Watcher(watcherModel ?? createFigure(0x060606), { light: this.flashlight.light, ground, colliders });
     const [wx, wz] = TITLE_SHOT.watcher;
     // Menu-only figure at the tree line, hidden during play.
     this.watcher = watcher();
@@ -54,6 +54,12 @@ export class Game {
     this.timer.connect(document); // ignores time spent in a hidden tab
 
     const signal = (this.abort = new AbortController()).signal;
+    // Dev builds only: an AI-driven Watcher on demand and its state readout (src/dev/watcherDebug.js). Vite drops this in production.
+    if (import.meta.env?.DEV) {
+      import('../dev/watcherDebug.js').then(({ WatcherDebug }) => {
+        if (!signal.aborted) this.debug = new WatcherDebug(this.scene, () => watcher(this.environment.colliders), this.environment.colliders, ground);
+      });
+    }
     // New Game and Resume both need a click to capture the mouse; the lock change decides which one it was.
     ui.on('new', () => this.requestPointerLock());
     ui.on('resume', () => this.requestPointerLock());
@@ -101,6 +107,7 @@ export class Game {
     this.opening.start(this.renderer.camera);
     this.state = 'cinematic';
     this.chapter.reset();
+    this.debug?.reset();
     this.ui.setCinematic(true);
   }
 
@@ -122,6 +129,7 @@ export class Game {
     this.opening.reset();
     this.journey.reset();
     this.chapter.reset();
+    this.debug?.reset();
     this.flashlight.set(false);
     this.watcher.visible = true;
     const camera = this.renderer.camera;
@@ -205,6 +213,7 @@ export class Game {
       this.flashlight.update(dt, this.player.yaw, this.player.pitch);
       if (this.journey.update(dt, this.player, this.renderer.camera)) this.chapter.mark('camp.reached');
       this.chapter.update(dt, this.renderer.camera);
+      this.debug?.update(dt, this.renderer.camera);
     }
     this.renderer.render(this.scene);
   }
@@ -215,6 +224,7 @@ export class Game {
     if (document.pointerLockElement) document.exitPointerLock();
     this.player.dispose();
     this.timer.dispose();
+    this.debug?.dispose();
 
     this.scene.traverse((object) => {
       object.geometry?.dispose();
