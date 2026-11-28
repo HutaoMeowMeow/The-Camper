@@ -35,6 +35,8 @@ async function boot() {
     ui.showError('Your browser could not start WebGL. Enable hardware acceleration or update your graphics drivers, then reload.');
     return;
   }
+  await game.warmUp();
+  if (disposed) return;
   ui.finishLoading();
   ui.show('title');
 }

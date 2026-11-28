@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createCollider } from '../world/collision.js';
 import { SITES } from '../world/terrain.js';
+import { AIM_HEIGHT, Watcher } from '../world/watcher.js';
 
 // The road is the trail's southern leg, (12, 94) -> (14, 118); the fallen pine blocks it at z = 106.5.
 // The camper's car stops just short of the pine, so the walk starts by climbing over it into the trailhead.
@@ -254,9 +255,10 @@ const WATCHER = { trigger: [-2, 47], at: [13, 37], linger: 20, near: 10 };
 
 /** The walk to camp: the arrival trigger, and something in the trees that is seen twice. */
 export class Journey {
-  constructor(scene, groundHeight) {
+  /** `figure` is a Watcher; Game passes the GLB one, tests get the capsule stand-in. */
+  constructor(scene, groundHeight, figure = new Watcher(createFigure(0x060606), { ground: groundHeight })) {
     this.ground = groundHeight;
-    this.figure = createFigure(0x060606);
+    this.figure = figure;
     scene.add(this.figure);
     this.forward = new THREE.Vector3();
     this.toFigure = new THREE.Vector3();
@@ -277,32 +279,35 @@ export class Journey {
     const near = ([x, z], r) => Math.hypot(p.x - x, p.z - z) < r;
     const crossingNow = this.crossing >= 0 && this.crossing < CROSSING.seconds;
 
-    if (this.crossing < 0 && this.watching < 0 && near(CROSSING.trigger, 5)) this.crossing = 0;
+    if (this.crossing < 0 && this.watching < 0 && near(CROSSING.trigger, 5)) {
+      // Something runs across the trail far ahead: the straight path at the Run clip's own 5.9 m/s takes the ~2.6 s.
+      this.crossing = 0;
+      const [x, z] = CROSSING.from;
+      this.figure.position.set(x, this.ground(x, z), z);
+      this.figure.show('run', ...CROSSING.to);
+    }
     if (this.crossing >= 0 && this.crossing < CROSSING.seconds) {
-      // Something runs across the trail far ahead.
       this.crossing += dt;
-      const k = Math.min(1, this.crossing / CROSSING.seconds);
-      const x = CROSSING.from[0] + (CROSSING.to[0] - CROSSING.from[0]) * k;
-      const z = CROSSING.from[1] + (CROSSING.to[1] - CROSSING.from[1]) * k;
-      this.figure.position.set(x, this.ground(x, z) + Math.abs(Math.sin(this.crossing * 9)) * 0.06, z);
-      this.figure.lookAt(CROSSING.to[0], this.figure.position.y, CROSSING.to[1]);
-      this.figure.visible = k < 1;
+      if (this.crossing >= CROSSING.seconds) this.figure.behave('hide');
     } else if (this.watching < 0 && !crossingNow && near(WATCHER.trigger, 6)) {
       this.watching = 0;
       const [x, z] = WATCHER.at;
       this.figure.position.set(x, this.ground(x, z), z);
-      this.figure.visible = true;
+      this.figure.show('watch', p.x, p.z);
     }
 
     if (this.watching >= 0 && this.figure.visible) {
       // It stands and stares; once seen, it is gone the moment the player looks away or comes close.
       this.watching += dt;
-      this.figure.lookAt(p.x, this.figure.position.y, p.z);
+      this.figure.behave('watch', p.x, p.z);
       camera.getWorldDirection(this.forward);
-      const inView = this.forward.dot(this.toFigure.subVectors(this.figure.position, camera.position).normalize()) > 0.8;
+      const f = this.figure.position;
+      const e = camera.position;
+      const inView = this.forward.dot(this.toFigure.set(f.x - e.x, f.y + AIM_HEIGHT - e.y, f.z - e.z).normalize()) > 0.8;
       if (inView) this.seen += dt;
-      if ((this.seen > 1 && !inView) || near(WATCHER.at, WATCHER.near) || this.watching > WATCHER.linger) this.figure.visible = false;
+      if ((this.seen > 1 && !inView) || near(WATCHER.at, WATCHER.near) || this.watching > WATCHER.linger) this.figure.behave('hide');
     }
+    this.figure.update(dt);
 
     if (!this.arrived && near([SITES.camp.x, SITES.camp.z], ARRIVE_RADIUS)) return (this.arrived = true);
     return false;

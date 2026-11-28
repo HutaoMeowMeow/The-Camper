@@ -35,7 +35,7 @@ RENDER = "--no-render" not in ARGS
 BLEND = os.path.join(HERE, "watcher.blend")
 GLB = os.path.join(ROOT, "public", "models", "watcher.glb")
 RENDER_DIR = os.path.join(HERE, "renders")
-SHOTS = ("front", "side", "back", "face", "forest")
+SHOTS = ("front", "side", "back", "face", "forest")  # plus watcher_clip_<Name>.png for each clip in SHEETS
 
 DECIMATE = 0.55
 BRANCH_SMOOTHING = 1.0  # lower values fold faces into each other where fingers leave the palm
@@ -44,9 +44,22 @@ POSED_HEIGHT = (2.6, 2.8)
 TRI_BUDGET = (12000, 25000)
 FPS = 24
 FRONT = Vector((0, -1, 0))
-CLIPS = {"Idle": 144, "Walk": 56, "Turn": 144}  # frames; each clip's last frame repeats its first
+CLIPS = {"Idle": 144, "Walk": 56, "Turn": 144,  # frames; each loop's last frame repeats its first
+         "Stalk": 30, "Run": 16, "Search": 192, "Wade": 48,
+         "Stoop": 96, "Reach": 108, "Rise": 120}  # one-shots: start (Rise: end) on Idle's first pose, end held still
+LOOPS = {"Idle", "Walk", "Stalk", "Run", "Search", "Wade"}
 STRIDE = 0.68             # how far a planted foot travels per stance, metres; sets the walk speed
 STANCE = 0.62
+# In-place gaits beyond Walk. speed: the ground speed the game must move the root at for planted feet not to slide;
+# stance: fraction of the cycle a foot is down; peel: when its heel starts to lift; lift: swing height (m);
+# heel/toe: foot pitch at push-off and landing (deg); front: share of the foot's travel spent ahead of the hip.
+GAITS = {
+    "Stalk": dict(speed=1.36, stance=0.58, peel=0.40, lift=0.11, heel=28.0, toe=12.0, front=0.5),
+    "Run": dict(speed=5.9, stance=0.32, peel=0.14, lift=0.14, heel=34.0, toe=0.0, front=0.44),
+    "Wade": dict(speed=0.6, stance=0.62, peel=0.42, lift=0.22, heel=22.0, toe=8.0, front=0.5),
+}
+SHEETS = {"Stalk": (0, 8, 15), "Run": (0, 4, 9), "Wade": (0, 12, 24), "Search": (24, 96, 136),  # frames rendered
+          "Stoop": (0, 48, 96), "Reach": (0, 60, 108), "Rise": (0, 60, 120)}                    # front/side/back
 
 
 # --- small maths ------------------------------------------------------------------------------------------------
@@ -92,6 +105,25 @@ def mirror_q(q):
 
 def mx(v, sx):
     return Vector((v[0] * sx, v[1], v[2]))
+
+
+def keyed(keys, p):
+    """(phase, value...) keys, eased in and out at each key, so the motion settles before it moves on."""
+    for k0, k1 in zip(keys, keys[1:]):
+        if p <= k1[0]:
+            e = smooth(k0[0], k1[0], p)
+            return [a + (b - a) * e for a, b in zip(k0[1:], k1[1:])]
+    return list(keys[-1][1:])
+
+
+def mix(a, b, w):
+    """Pose a slerped toward pose b, per bone; w is a weight or a function of the bone name."""
+    out = {}
+    for name, (kind, q) in a.items():
+        kind_b, q_b = b[name]
+        assert kind == kind_b, f"{name}: cannot mix {kind} with {kind_b}"
+        out[name] = (kind, q.slerp(q_b, w(name) if callable(w) else w))
+    return out
 
 
 def wr_at(profile, t):
@@ -570,6 +602,24 @@ def self_intersections(me):
     return count
 
 
+def posed_intersections(ob):
+    """Face pairs of the posed mesh that pass through each other."""
+    ev = ob.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    bm = bmesh.new()
+    bm.from_mesh(ev.to_mesh())
+    pairs = fold_pairs(bm)
+    bm.free()
+    ev.to_mesh_clear()
+    return pairs
+
+
+def pose_delta(a, b):
+    """Largest bone rotation (deg) and head movement (m) between two armature-space poses."""
+    ang = (a[n].to_quaternion().rotation_difference(b[n].to_quaternion()).angle for n in a)
+    return (max(math.degrees(min(x, math.tau - x)) for x in ang),
+            max((a[n].translation - b[n].translation).length for n in a))
+
+
 def tris(me):
     me.calc_loop_triangles()
     return len(me.loop_triangles)
@@ -826,29 +876,28 @@ class Poser:
         spec["Head"] = ("rel", rz(0.6 * rest) @ spec["Head"][1] @ ry(6 * h) @ rx(-3 * h))
         return spec, rz(hips) @ rx(3), Vector((0, 0, -0.03 + 0.002 * b)), self.standing_feet()
 
-    def foot_track(self, s, p, lift):
+    def foot_track(self, s, p, lift, stride=STRIDE, stance=STANCE, peel=0.42, heel_up=32.0, toe_up=10.0, front=0.5):
         """Ankle (y, z), foot pitch and toe pitch for leg phase p. Stance: the foot is planted and slides back at the
         walking speed (the clip walks in place), then the heel peels up about the ball; swing: an arc forward,
-        landing heel first."""
+        landing heel first. The defaults are the Walk."""
         A0, B0 = self.head["Foot_" + s], self.head["Toe_" + s]
         heel = self.k.mark["heel" + s] - A0
         rel = (A0.y - B0.y, A0.z - B0.z)
-        heel_up, toe_up = 32.0, 10.0
-        y_front = A0.y - STRIDE / 2
+        y_front = A0.y - stride * front
 
         def lifted(q, deg):
             a = math.radians(deg)
-            by = y_front + STRIDE * q / STANCE - rel[0]
+            by = y_front + stride * q / stance - rel[0]
             return by + rel[0] * math.cos(a) - rel[1] * math.sin(a), B0.z + rel[0] * math.sin(a) + rel[1] * math.cos(a)
 
-        if p < STANCE:
-            up = heel_up * smooth(0.42, STANCE, p)
+        if p < stance:
+            up = heel_up * smooth(peel, stance, p)
             pitch = up - toe_up * (1 - smooth(0.0, 0.1, p))
             y, z = lifted(p, up)
             toe = 0.0
         else:
-            u = (p - STANCE) / (1 - STANCE)
-            y0, z0 = lifted(STANCE, heel_up)
+            u = (p - stance) / (1 - stance)
+            y0, z0 = lifted(stance, heel_up)
             e = 0.5 - 0.5 * math.cos(math.pi * u)
             y = y0 + (y_front - y0) * e
             z = z0 + (A0.z - z0) * e + lift * math.sin(math.pi * u)
@@ -880,6 +929,166 @@ class Poser:
         feet = {"L": self.foot_track("L", p, 0.11), "R": self.foot_track("R", (p + 0.5) % 1, 0.065)}
         return spec, hips_q, offset, feet
 
+    def gait(self, name, p):
+        g = GAITS[name]
+        kw = dict(stride=g["speed"] * g["stance"] * CLIPS[name] / FPS, stance=g["stance"], peel=g["peel"],
+                  heel_up=g["heel"], toe_up=g["toe"], front=g["front"])
+        return {"L": self.foot_track("L", p, g["lift"], **kw), "R": self.foot_track("R", (p + 0.5) % 1, g["lift"], **kw)}
+
+    def stalk(self, f):
+        """Low and level: long steps, almost no bob, the arms trailing heavily, the head locked on its prey."""
+        p = (f % CLIPS["Stalk"]) / CLIPS["Stalk"]
+        c, sn = math.cos(math.tau * p), math.sin(math.tau * p)
+        arm_c = math.cos(math.tau * (p - 0.12))
+        spec = self.upper(arm_swing=(7 * arm_c, -6 * arm_c), elbows=(24.0, 28.0), curl=(8.0, 10.0))
+        spec["Spine"] = ("rel", rz(2 * c) @ rx(10))
+        spec["Chest"] = ("rel", rz(4 * c) @ ry(-1.5 * sn) @ rx(16))
+        spec["Neck"] = ("rel", rx(10))
+        spec["Head"] = ("abs", rx(22 + math.sin(2 * math.tau * p)))  # armature space: the stride does not turn it
+        hips_q = rz(-4 * c) @ ry(2 * sn) @ rx(12)
+        offset = Vector((0.012 * sn, 0.0, -0.12 + 0.012 * (0.5 - 0.5 * math.cos(2 * math.tau * p))))
+        return spec, hips_q, offset, self.gait("Stalk", p)
+
+    def run(self, f):
+        """Pitched far forward with a flight phase; the left arm pumps, the right trails back, open and stiff."""
+        p = (f % CLIPS["Run"]) / CLIPS["Run"]
+        c, sn = math.cos(math.tau * p), math.sin(math.tau * p)
+        low = math.cos(2 * math.tau * (p - GAITS["Run"]["stance"] / 2))  # 1 at mid-stance, -1 in flight
+        spec = self.upper(arm_swing=(8 + 30 * math.cos(math.tau * (p - 0.05)), 28 - 14 * math.cos(math.tau * (p - 0.2))),
+                          elbows=(55 + 25 * max(0.0, -c), 10.0), curl=(22.0, -6.0))
+        spec["Spine"] = ("rel", rz(4 * c) @ rx(16))
+        spec["Chest"] = ("rel", rz(9 * c) @ ry(-3 * sn) @ rx(16))
+        spec["UpperArm_L"] = ("abs", ry(-9) @ spec["UpperArm_L"][1])  # out from the body, so the backswing clears the leg
+        spec["Neck"] = ("abs", rx(38))
+        spec["Head"] = ("abs", rx(12 + 2 * low))
+        hips_q = rz(-7 * c) @ ry(3 * sn) @ rx(18)
+        offset = Vector((0.009 * sn, 0.0, -0.06 - 0.04 * low))
+        return spec, hips_q, offset, self.gait("Run", p)
+
+    def wade(self, f):
+        """High, heavy steps; arms held out from the body for balance; chest turning against the hips."""
+        p = (f % CLIPS["Wade"]) / CLIPS["Wade"]
+        c, sn = math.cos(math.tau * p), math.sin(math.tau * p)
+        heave = 0.5 - 0.5 * math.cos(2 * math.tau * p)
+        spec = self.upper(breath=0.4 * math.sin(2 * math.tau * p), arm_swing=(-6 + 5 * c, -4 - 5 * c),
+                          elbows=(38 + 6 * sn, 44 - 6 * sn), curl=(10.0, 12.0))
+        spec["UpperArm_L"] = ("abs", ry(-(24 + 5 * sn)) @ spec["UpperArm_L"][1])
+        spec["UpperArm_R"] = ("abs", mirror_q(ry(-(24 - 5 * sn))) @ spec["UpperArm_R"][1])
+        spec["Spine"] = ("rel", rz(-3 * c) @ rx(7))
+        spec["Chest"] = ("rel", rz(-6 * c) @ ry(-2 * sn) @ rx(11))
+        spec["Neck"] = ("rel", rz(5 * c) @ rx(12))
+        spec["Head"] = ("rel", rx(-6) @ rz(2 * c))
+        hips_q = rz(6 * c) @ ry(4 * sn) @ rx(5)
+        offset = Vector((0.02 * sn, 0.0, -0.06 + 0.03 * heave))
+        return spec, hips_q, offset, self.gait("Wade", p)
+
+    # phase, head yaw, head pitch (deg): look left, hold; right, hold; down at the ground; back
+    SCAN = ((0, 0, 0), (0.1, 38, 0), (0.28, 38, 4), (0.4, -44, 0), (0.56, -44, 0), (0.64, -20, 26), (0.76, -20, 24),
+            (0.86, 8, 0), (1.0, 0, 0))
+
+    def search(self, f):
+        p = (f % CLIPS["Search"]) / CLIPS["Search"]
+        b = math.sin(math.tau * 4 * p)
+        yaw, pitch = keyed(self.SCAN, p)
+        shift = math.sin(math.tau * 2 * p)
+        hips, spine, chest = 0.06 * yaw, 0.1 * yaw, 0.2 * yaw
+        spec = self.upper(breath=b, arm_turn=0.7 * (hips + spine + chest), arm_swing=(1.5 * shift, -1.5 * shift))
+        spec["Spine"] = ("rel", rz(spine) @ spec["Spine"][1])
+        spec["Chest"] = ("rel", rz(chest) @ ry(-3 * shift) @ spec["Chest"][1])
+        spec["Neck"] = ("rel", rz(0.25 * yaw) @ rx(0.4 * pitch) @ spec["Neck"][1])
+        spec["Head"] = ("rel", rz(0.39 * yaw) @ rx(0.6 * pitch) @ spec["Head"][1])
+        hips_q = rz(hips) @ ry(4 * shift) @ rx(3)
+        offset = Vector((0.008 * shift, 0.0, -0.03 - 0.012 * abs(shift) + 0.002 * b))
+        return spec, hips_q, offset, self.standing_feet()
+
+    @staticmethod
+    def arm_part(name):
+        return name.startswith(("Clavicle", "UpperArm", "Forearm", "Hand")) or name.startswith(tuple(FINGER_CURL))
+
+    def stoop(self, f):
+        """From Idle's first pose, folds forward over planted feet until the hands hang near the ground, cocks the
+        head at something there, and holds."""
+        t = f / FPS
+        spec0, hips0, off0, feet = self.idle(0)
+        down = dict(spec0)
+        down.update(self.upper(arm_swing=(6, 7), elbows=(38.0, 32.0), curl=(14.0, 10.0)))
+        down["Spine"], down["Chest"], down["Neck"] = ("rel", rx(12)), ("rel", rx(10)), ("rel", rx(16))
+        for s in ("L", "R"):  # shoulders shrug up with the arms, so the deltoid doesn't fold into the chest
+            down["Clavicle_" + s] = ("rel", (lambda q: q if s == "L" else mirror_q(q))(ry(4) @ rz(-4)))
+        down["Head"] = ("rel", rx(14) @ ry(14))
+        e, arm, head = smooth(0.3, 2.1, t), smooth(0.5, 2.4, t), smooth(0.6, 2.5, t)
+        spec = mix(spec0, down, lambda n: head if n in ("Neck", "Head") else arm if self.arm_part(n) else e)
+        look = bump(t, 2.5, 2.9, 3.2, 3.6)
+        spec["Head"] = ("rel", spec["Head"][1] @ rz(-9 * look) @ ry(-8 * look))
+        return spec, hips0.slerp(rx(44), e), off0.lerp(Vector((0, 0.16, -0.21)), e), feet
+
+    REACH_DIR = Vector((0.12, -0.97, -0.2)).normalized()  # left-side terms, mirrored onto the right arm
+    SPREAD = {"Thumb": 12, "Index": 9, "Middle": 0, "Ring": 6, "Pinky": 12}
+
+    def reach(self, f):
+        """The right arm rises slowly to full length, with one pause halfway, the shoulder and chest turning in
+        behind it; the fingers open last. Starts on Idle's first pose and holds the reach."""
+        t = f / FPS
+        spec0, hips0, off0, feet = self.idle(0)
+        out = dict(spec0)
+        out["Spine"] = ("rel", rz(4) @ rx(8))
+        out["Chest"] = ("rel", rz(10) @ rx(12))
+        out["Head"] = ("rel", rx(-4) @ rz(-12) @ ry(-8))
+        out["Clavicle_R"] = ("rel", mirror_q(ry(-4) @ rz(-24)))
+        out["UpperArm_L"] = ("abs", rz(10) @ spec0["UpperArm_L"][1])  # the idle arm turns with the chest
+        out["UpperArm_R"] = ("abs", mirror_q(D_L.rotation_difference(self.REACH_DIR)))
+        out["Forearm_R"] = ("rel", mirror_q(rot(N_L, 6) @ rot(D_L, 20)))
+        out["Hand_R"] = ("rel", mirror_q(rot(D_L.cross(N_L), -10)))
+        mid = self.head["Middle1_L"]
+        for name, base in FINGER_CURL.items():
+            b1 = self.k.bones[f"{name}1_L"]
+            side = self.head[f"{name}1_L"] - mid  # turning the finger about d x side fans it away from the middle one
+            fan = rot((b1["tail"] - b1["head"]).cross(side), self.SPREAD[name]) if side.length > 1e-6 else Quaternion()
+            for j in range(3):
+                q = rot(self.k.curl[f"{name}{j + 1}_L"], base[j] * 0.35)
+                out[f"{name}{j + 1}_R"] = ("rel", mirror_q(fan @ q if j == 0 else q))
+        body, head = smooth(0.3, 2.6, t), smooth(0.2, 1.6, t)
+        arm = 0.6 * smooth(0.5, 1.9, t) + 0.4 * smooth(2.2, 3.5, t)
+        fingers = smooth(2.4, 3.8, t)
+
+        def w(n):
+            if n.startswith(tuple(FINGER_CURL)):
+                return fingers if n.endswith("_R") else 0.0
+            if n in ("Neck", "Head"):
+                return head
+            return (arm if n.endswith("_R") else body if n == "UpperArm_L" else 0.0) if self.arm_part(n) else body
+
+        return mix(spec0, out, w), hips0.slerp(rz(2) @ rx(5), body), off0.lerp(Vector((0, -0.02, -0.04)), body), feet
+
+    def crouch(self):
+        """Folded low over bent knees, forearms resting forward near the ground."""
+        spec0, _, _, feet = self.idle(0)
+        low = dict(spec0)
+        low["Spine"], low["Chest"], low["Neck"], low["Head"] = ("rel", rx(22)), ("rel", rx(22)), ("rel", rx(18)), ("rel", rx(6))
+        for s in ("L", "R"):
+            mir = (lambda q: q) if s == "L" else mirror_q
+            low["Clavicle_" + s] = ("rel", mir(ry(-10) @ rz(-14)))
+            low["UpperArm_" + s] = ("abs", mir(ry(-14) @ self.hang))
+            low["Forearm_" + s] = ("rel", mir(rot(N_L, 70) @ rot(D_L, 20)))
+            low["Hand_" + s] = ("rel", mir(rot(D_L.cross(N_L), -25)))
+        return low, rx(42), Vector((0, 0.2, -0.32)), feet
+
+    def rise(self, f):
+        """Unfolds from the crouch bottom-up: hips, then spine, chest, neck and head, the arms pushing off and
+        swinging forward for balance; ends on Idle's first pose, held."""
+        t = f / FPS
+        spec0, hips0, off0, feet = self.idle(0)
+        low, hips_low, off_low, _ = self.crouch()
+        legs = smooth(0.5, 3.0, t)
+        order = {"Spine": smooth(0.9, 3.3, t), "Chest": smooth(1.3, 3.6, t), "Neck": smooth(1.8, 3.9, t), "Head": smooth(2.2, 4.3, t)}
+        arm = smooth(1.0, 3.6, t)
+        spec = mix(low, spec0, lambda n: order.get(n, arm if self.arm_part(n) else legs))
+        swing = bump(t, 1.2, 2.0, 2.6, 3.8) * 22
+        for s in ("L", "R"):
+            q = rx(-swing) if s == "L" else mirror_q(rx(-swing))
+            spec["UpperArm_" + s] = ("abs", q @ spec["UpperArm_" + s][1])
+        return spec, hips_low.slerp(hips0, legs), off_low.lerp(off0, legs), feet
+
 
 def make_clip(arm, poser, name, fn):
     frames = CLIPS[name]
@@ -892,7 +1101,7 @@ def make_clip(arm, poser, name, fn):
         poser.apply(poser.solve(spec, hips_q, offset, feet), offset, frame=f, prev=prev)
     act.use_frame_range = True
     act.frame_start, act.frame_end = 0, frames
-    act.use_cyclic = name != "Turn"
+    act.use_cyclic = name in LOOPS
     return act
 
 
@@ -970,29 +1179,63 @@ def build():
     bpy.context.view_layer.update()
     report["stress"] = edge_ratios(body, evaluated_coords(body))
 
+    clamped = {}
     for name in CLIPS:
+        before = poser.clamped
         make_clip(arm, poser, name, getattr(poser, name.lower()))
-    report["ik_clamped_frames"] = poser.clamped
+        clamped[name] = poser.clamped - before
+    report["ik_clamped_legs"] = {n: c for n, c in clamped.items() if c}
 
     # Every clip, every other frame: no collapsing or tearing, feet on the ground.
     feet_v = {s: [i for i, w in enumerate(weights) if w.get("Foot_" + s, 0) + w.get("Toe_" + s, 0) > 0.5] for s in ("L", "R")}
+    gaits = {"Walk": dict(speed=STRIDE / (STANCE * CLIPS["Walk"] / FPS), stance=STANCE, peel=0.42, toe=10.0), **GAITS}
+    hand_bones = [n for n in arm.data.bones.keys() if n.startswith(("Hand",) + tuple(FINGER_CURL))]
     report["clips"] = {}
     for name, frames in CLIPS.items():
         assign_action(arm, bpy.data.actions[name])
         lo_r, hi_r, lowest, heights, contact = 9.0, 0.0, 9.0, [], []
-        for f in range(0, frames + 1, 2):
+        g = gaits.get(name)
+        window = ((0.1 if g["toe"] > 0 else 0.02), g["peel"]) if g else None  # flat-foot part of the stance
+        poses, ankles, hand_low, folds, fold_bones, worst = [], [], 9.0, [], set(), None
+        for f in range(frames + 1):
             scene.frame_set(f)
+            poses.append({pb.name: pb.matrix.copy() for pb in arm.pose.bones})
+            ankles.append({s: arm.matrix_world @ arm.pose.bones["Foot_" + s].head for s in ("L", "R")})
+            hand_low = min(hand_low, min((arm.matrix_world @ arm.pose.bones[n].tail).z for n in hand_bones))
+            if f % 4 == 0:
+                pairs = posed_intersections(body)
+                folds.append((len(pairs), f))
+                for i, j in pairs:
+                    fold_bones.add(tuple(sorted(max(weights[body.data.polygons[x].vertices[0]].items(), key=lambda kv: kv[1])[0] for x in (i, j))))
+            if f % 2:
+                continue
             pts = evaluated_coords(body)
             a, b = edge_ratios(body, pts)
+            if a < lo_r and a < 0.3:  # name the joint that pinches, for the report
+                e = min(body.data.edges, key=lambda e: (pts[e.vertices[0]] - pts[e.vertices[1]]).length
+                        / max(1e-9, (body.data.vertices[e.vertices[0]].co - body.data.vertices[e.vertices[1]].co).length))
+                worst = (f, sorted(weights[e.vertices[0]].items(), key=lambda kv: -kv[1])[:2])
             lo_r, hi_r = min(lo_r, a), max(hi_r, b)
             lowest = min(lowest, min(p.z for p in pts))
             heights.append(max(p.z for p in pts))
-            if name == "Walk":
+            if g:
                 ph = (f % frames) / frames
                 for s, q in (("L", ph), ("R", (ph + 0.5) % 1)):
-                    if 0.1 <= q <= 0.42:  # flat-foot part of the stance
+                    if window[0] <= q <= window[1]:
                         contact.append(min(pts[i].z for i in feet_v[s]))
-        report["clips"][name] = dict(ratio=(lo_r, hi_r), lowest=lowest, height=(min(heights), max(heights)), contact=contact)
+        c = dict(ratio=(lo_r, hi_r), lowest=lowest, height=(min(heights), max(heights)), contact=contact,
+                 hand_low=hand_low, folds=folds, fold_bones=sorted(fold_bones), worst=worst, poses=(poses[0], poses[-2], poses[-1]))
+        if g:  # a planted ankle must move back at exactly the ground speed, and not sideways
+            slip = [0.0, 0.0]
+            for f in range(frames):
+                for s, q in (("L", f / frames), ("R", (f / frames + 0.5) % 1)):
+                    if window[0] <= q and q + 1 / frames <= window[1]:
+                        d = (ankles[f + 1][s] - ankles[f][s]) * FPS
+                        slip = [max(slip[0], abs(d.y - g["speed"])), max(slip[1], abs(d.x))]
+            c["slip"], c["speed"] = slip, g["speed"]
+        else:  # standing: the ankles stay put
+            c["feet_drift"] = max((a[s] - ankles[0][s]).length for a in ankles for s in ("L", "R"))
+        report["clips"][name] = c
     assign_action(arm, bpy.data.actions["Idle"])
     scene.frame_set(0)
     scene.frame_start, scene.frame_end = 0, CLIPS["Idle"]
@@ -1028,12 +1271,31 @@ def validate_source(arm, body, eyes, report):
         problems.append(f"stress pose collapses or tears (edge ratio {lo:.2f}..{hi:.2f})")
     for name, c in report["clips"].items():
         if c["ratio"][0] < 0.3 or c["ratio"][1] > 2.5:
-            problems.append(f"{name}: edge ratio {c['ratio'][0]:.2f}..{c['ratio'][1]:.2f}")
+            problems.append(f"{name}: edge ratio {c['ratio'][0]:.2f}..{c['ratio'][1]:.2f}, pinch at {c['worst']}")
+        c["folds"] = max(c["folds"])  # (face pairs, frame) at the worst sampled frame
+        if c["folds"][0]:
+            problems.append(f"{name}: mesh passes through itself {c['folds']} at {c['fold_bones']}")
         if c["lowest"] < -0.02:
             problems.append(f"{name}: sinks {-c['lowest']:.3f} m into the ground")
-    walk = report["clips"]["Walk"]["contact"]
-    if not walk or max(walk) > 0.02:
-        problems.append("walk: planted foot leaves the ground")
+    idle0 = report["clips"]["Idle"]["poses"][0]
+    for name, c in report["clips"].items():
+        first, before_last, last = c["poses"]
+        if "slip" in c:
+            if not c["contact"] or max(c["contact"]) > 0.02:
+                problems.append(f"{name}: planted foot leaves the ground")
+            if name != "Walk" and (c["slip"][0] > 0.05 or c["slip"][1] > 0.1):
+                problems.append(f"{name}: planted foot slides {c['slip'][0]:.3f} m/s along, {c['slip'][1]:.3f} m/s across")
+        elif c["feet_drift"] > 0.01:
+            problems.append(f"{name}: standing feet drift {c['feet_drift']:.3f} m")
+        if name in LOOPS:
+            c["seam"] = pose_delta(first, last)
+            if c["seam"][0] > 0.01 or c["seam"][1] > 1e-4:
+                problems.append(f"{name}: loop seam {c['seam'][0]:.3f} deg")
+        elif name != "Turn":  # one-shots: Idle's first pose at one end, and still at the end
+            c["vs_idle"] = pose_delta(idle0, last if name == "Rise" else first)
+            c["end_motion"] = pose_delta(before_last, last)
+            if c["vs_idle"][0] > 0.01 or c["end_motion"][0] > 0.01:
+                problems.append(f"{name}: {c['vs_idle'][0]:.3f} deg from Idle, still moving {c['end_motion'][0]:.3f} deg/frame at the end")
     idle_h = report["clips"]["Idle"]["height"]
     if not POSED_HEIGHT[0] <= idle_h[1] <= POSED_HEIGHT[1]:
         problems.append(f"idle height {idle_h[1]:.2f} m outside {POSED_HEIGHT}")
@@ -1211,6 +1473,34 @@ def render_views(info):
     for name, loc in (("front", (0, -8, 1.38)), ("side", (8, 0, 1.38)), ("back", (0, 8, 1.38))):
         aim(loc, (0, 0, 1.38))
         shot(name, 900, 1200)
+    # Contact sheets: a row per frame in SHEETS, columns front, side, back; low samples, it is for checking poses.
+    import numpy as np
+    scene.eevee.taa_render_samples = 16
+    tw, th = 300, 400
+    for clip, frames in SHEETS.items():
+        assign_action(arm, find_action(clip))
+        rows = []
+        for f in frames:
+            scene.frame_set(f)
+            row = []
+            for loc in ((0, -8, 1.38), (8, 0, 1.38), (0, 8, 1.38)):
+                aim(loc, (0, 0, 1.38))
+                shot("tile", tw, th)
+                img = bpy.data.images.load(os.path.join(RENDER_DIR, "watcher_tile.png"), check_existing=False)
+                row.append(np.array(img.pixels[:], dtype=np.float32).reshape(th, tw, 4))
+                bpy.data.images.remove(img)
+            rows.append(np.concatenate(row, axis=1))
+        grid = np.concatenate(rows[::-1], axis=0)  # Blender images start at the bottom row
+        out = bpy.data.images.new("sheet_" + clip, grid.shape[1], grid.shape[0], alpha=True)
+        out.pixels.foreach_set(grid.ravel())
+        out.filepath_raw = os.path.join(RENDER_DIR, f"watcher_clip_{clip}.png")
+        out.file_format = "PNG"
+        out.save()
+        bpy.data.images.remove(out)
+    os.remove(os.path.join(RENDER_DIR, "watcher_tile.png"))
+    scene.eevee.taa_render_samples = 48
+    assign_action(arm, find_action("Idle"))
+    scene.frame_set(30)
     hb = arm.pose.bones["Head"]
     hc = arm.matrix_world @ hb.head.lerp(hb.tail, 0.5)
     cam_data.type, cam_data.lens = "PERSP", 85
@@ -1239,12 +1529,14 @@ def render_views(info):
     cam_data.lens = 32
     aim(cam_loc, (0, 0, 1.35))
     shot("forest", 1280, 800)
-    info["renders"] = [os.path.relpath(os.path.join(RENDER_DIR, f"watcher_{s}.png"), ROOT) for s in SHOTS]
+    info["renders"] = [os.path.relpath(os.path.join(RENDER_DIR, f"watcher_{s}.png"), ROOT)
+                       for s in SHOTS + tuple("clip_" + c for c in SHEETS)]
     info["engine"] = scene.render.engine
 
 
 def main():
-    outputs = [BLEND, GLB] + ([os.path.join(RENDER_DIR, f"watcher_{s}.png") for s in SHOTS] if RENDER else [])
+    outputs = [BLEND, GLB] + ([os.path.join(RENDER_DIR, f"watcher_{s}.png") for s in SHOTS + tuple("clip_" + c for c in SHEETS)]
+                              if RENDER else [])
     existing = [p for p in outputs if os.path.exists(p)]
     if existing and not FORCE:
         raise SystemExit("refusing to overwrite (pass -- --force): " + ", ".join(existing))
@@ -1257,9 +1549,17 @@ def main():
     report["dims"] = tuple(round(x, 3) for x in hi - lo)
     print("SOURCE", {key: v for key, v in report.items() if key != "clips"})
     for name, c in report["clips"].items():
-        walk = f" planted-foot height max {max(c['contact']):.4f}" if c["contact"] else ""
-        print(f"  {name}: edge ratio {c['ratio'][0]:.2f}..{c['ratio'][1]:.2f} lowest {c['lowest']:.4f} "
-              f"height {c['height'][0]:.3f}..{c['height'][1]:.3f}{walk}")
+        extra = f" planted-foot height max {max(c['contact']):.4f}" if c["contact"] else ""
+        if "slip" in c:
+            step = c["speed"] * CLIPS[name] / FPS / 2
+            extra += f" speed {c['speed']:.2f} m/s step {step:.2f} m slip {c['slip'][0]:.3f}/{c['slip'][1]:.3f} m/s"
+        else:
+            extra += f" feet drift {c['feet_drift']:.4f}"
+        for key in ("seam", "vs_idle", "end_motion"):
+            if key in c:
+                extra += f" {key} {c[key][0]:.4f}deg"
+        print(f"  {name} ({CLIPS[name] / FPS:.2f}s): edge ratio {c['ratio'][0]:.2f}..{c['ratio'][1]:.2f} lowest {c['lowest']:.4f} "
+              f"height {c['height'][0]:.3f}..{c['height'][1]:.3f} hands >= {c['hand_low']:.3f} folds {c['folds']}{extra}")
     if problems:
         print("SOURCE PROBLEMS:\n  " + "\n  ".join(problems))
         sys.exit(1)

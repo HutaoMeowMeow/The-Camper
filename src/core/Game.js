@@ -5,6 +5,7 @@ import { PlayerController } from '../player/PlayerController.js';
 import { Flashlight } from '../player/Flashlight.js';
 import { Opening, Journey, createFigure, ROAD_SPAWN, CAR_YAW } from './Opening.js';
 import { Chapter } from './Chapter.js';
+import { Watcher, precompile } from '../world/watcher.js';
 
 // Caps a single step after hitches so the player can't tunnel through 0.2 m walls.
 const MAX_FRAME_DELTA = 0.05;
@@ -33,18 +34,21 @@ export class Game {
     const [fx, fz] = TITLE_SHOT.from;
     this.titleFrom = new THREE.Vector3(fx, ground(fx, fz) + TITLE_SHOT.eye, fz);
     this.titleTo = new THREE.Vector3(...TITLE_SHOT.to);
+    // One GLB load; each appearance gets its own skinned clone and mixer. The capsule stands in if the GLB failed.
+    const watcherModel = models.get('watcher');
+    const watcher = () => new Watcher(watcherModel ?? createFigure(0x060606), { light: this.flashlight.light, ground });
     const [wx, wz] = TITLE_SHOT.watcher;
     // Menu-only figure at the tree line, hidden during play.
-    this.watcher = createFigure(0x060606);
+    this.watcher = watcher();
     this.watcher.position.set(wx, ground(wx, wz), wz);
     this.watcher.lookAt(fx, this.watcher.position.y, fz);
     this.scene.add(this.watcher);
 
     // New Game starts on the road: the opening cinematic, then the walk to camp.
     this.opening = new Opening(this.scene, ground, this.environment.colliders);
-    this.journey = new Journey(this.scene, ground);
+    this.journey = new Journey(this.scene, ground, watcher());
     this.roadSpawn = new THREE.Vector3(ROAD_SPAWN[0], ground(...ROAD_SPAWN), ROAD_SPAWN[1]);
-    this.chapter = new Chapter(this.scene, ground, this.environment.colliders, this.environment, ui); // after Opening adds the car's collider
+    this.chapter = new Chapter(this.scene, ground, this.environment.colliders, this.environment, ui, watcher()); // after Opening adds the car's collider
 
     this.timer = new THREE.Timer();
     this.timer.connect(document); // ignores time spent in a hidden tab
@@ -65,6 +69,15 @@ export class Game {
 
     this.renderer.webgl.compile(this.scene, camera); // compile shaders up front, not on first sight
     this.renderer.webgl.setAnimationLoop((time) => this.frame(time));
+  }
+
+  /** Main.js awaits this while loading: the Watchers' shaders, geometry and bones, so the first sighting doesn't hitch. */
+  async warmUp() {
+    try {
+      for (const w of [this.watcher, this.journey.figure, this.chapter.figure]) await precompile(this.renderer.webgl, w, this.renderer.camera, this.scene);
+    } catch (error) {
+      console.warn('Watcher warm-up failed; its first sighting may hitch.', error);
+    }
   }
 
   requestPointerLock() {
@@ -177,7 +190,10 @@ export class Game {
   frame(timestamp) {
     this.timer.update(timestamp);
     const dt = Math.min(this.timer.getDelta(), MAX_FRAME_DELTA);
-    if (this.state === 'title') this.updateTitleCamera(this.timer.getElapsed());
+    if (this.state === 'title') {
+      this.updateTitleCamera(this.timer.getElapsed());
+      this.watcher.update(dt);
+    }
     this.environment.update(this.timer.getElapsed(), this.renderer.camera);
 
     if (this.state === 'cinematic' && dt > 0) {

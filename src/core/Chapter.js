@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { ObjectiveManager } from './objectives.js';
 import { OBJECTIVES, POINTS } from './chapterOne.js';
-import { createFigure } from './Opening.js';
 import { segmentCrossesBox } from '../world/collision.js';
+import { AIM_HEIGHT } from '../world/watcher.js';
 
 const EXAMINE_FACING = 0.9; // within ~25 degrees of the crosshair
 const SPOT_FACING = 0.7;
@@ -19,7 +19,8 @@ const blockersFor = (p, colliders) => colliders.filter((c) => {
 
 /** Chapter one at runtime: notices what the player reaches, sees and examines, feeds the objectives, runs their scripted moments. */
 export class Chapter {
-  constructor(scene, groundHeight, colliders, forest, ui) {
+  /** `figure` is the Watcher that stands on the lake path. */
+  constructor(scene, groundHeight, colliders, forest, ui, figure) {
     this.forest = forest;
     this.ui = ui;
     this.objectives = new ObjectiveManager(OBJECTIVES);
@@ -27,7 +28,7 @@ export class Chapter {
     this.byId = new Map(this.points.map((p) => [p.id, p]));
 
     const [x, z] = WATCHER.at;
-    this.figure = createFigure(0x060606);
+    this.figure = figure;
     this.figure.position.set(x, groundHeight(x, z), z);
     scene.add(this.figure);
 
@@ -104,7 +105,7 @@ export class Chapter {
 
   showWatcher() {
     this.watchTime = this.seen = 0;
-    this.figure.visible = true;
+    this.figure.show('watch'); // faces the player on its first update
   }
 
   updateEvents(dt, eye) {
@@ -116,11 +117,12 @@ export class Chapter {
     if (this.figure.visible) {
       this.watchTime += dt;
       const f = this.figure.position;
-      this.figure.lookAt(eye.x, f.y, eye.z);
-      const inView = this.forward.dot(this.to.set(f.x - eye.x, f.y + 1.2 - eye.y, f.z - eye.z).normalize()) > 0.8;
+      this.figure.behave('watch', eye.x, eye.z);
+      const inView = this.forward.dot(this.to.set(f.x - eye.x, f.y + AIM_HEIGHT - eye.y, f.z - eye.z).normalize()) > 0.8;
       if (inView) this.seen += dt;
-      if ((this.seen > 1 && !inView) || Math.hypot(f.x - eye.x, f.z - eye.z) < WATCHER.near || this.watchTime > WATCHER.linger) this.figure.visible = false;
+      if ((this.seen > 1 && !inView) || Math.hypot(f.x - eye.x, f.z - eye.z) < WATCHER.near || this.watchTime > WATCHER.linger) this.figure.behave('hide');
     }
+    this.figure.update(dt);
   }
 
   /** Objectives plus what has been found, in the order it was found. */

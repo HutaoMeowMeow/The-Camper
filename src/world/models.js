@@ -28,6 +28,8 @@ export const MODEL_URLS = {
   axe: `${BASE}models/camping_axe.glb`,
   firewood: `${BASE}models/firewood.glb`,
   supplies: `${BASE}models/camping_supplies.glb`,
+  // Skinned, 10 clips (kept on the root's .animations); watcher.js clones it per appearance.
+  watcher: `${BASE}models/watcher.glb`,
 };
 
 // shortcut: one fixed timeout for every model, so a stalled request can't hang the loading screen; raise it if GLBs grow large.
@@ -60,7 +62,9 @@ export async function loadModels(urls = MODEL_URLS, onProgress = () => {}) {
       });
       // Download is 95% of a model's share; parsing finishes it.
       const progress = (e) => { if (e.lengthComputable) report(i, 0.95 * (e.loaded / e.total)); };
-      models.set(id, (await Promise.race([loader.loadAsync(url, progress), timeout])).scene);
+      const gltf = await Promise.race([loader.loadAsync(url, progress), timeout]);
+      gltf.scene.animations = gltf.animations;
+      models.set(id, gltf.scene);
     } catch (error) {
       console.warn(`Model "${id}" failed to load from ${url}; using the procedural version.`, error);
     } finally {
