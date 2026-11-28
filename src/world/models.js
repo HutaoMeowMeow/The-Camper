@@ -1,8 +1,11 @@
 // Blender hand-off. Export an optimized GLB (Y-up, metres, origin at the object's base,
-// facing +Z), drop it in public/models/ and set its URL here, e.g. pine: '/models/pine.glb'.
+// facing +Z), drop it in public/models/ and set its URL here, e.g. pine: `${BASE}models/pine.glb`.
 // - Instanced kinds (trees, bushes, ferns, grass) use the GLB's first mesh: geometry + material.
 // - Landmarks (tent, cabin, ...) are cloned whole at each placement; colliders stay procedural.
 // null keeps the procedural stand-in, so the game always runs with no assets at all.
+// Vite's base ('/The-Camper/' on GitHub Pages, set in vite.config.js); '/' when imported outside Vite (node tests).
+const BASE = import.meta.env?.BASE_URL ?? '/';
+
 export const MODEL_URLS = {
   pine: null,
   spruce: null,
@@ -11,20 +14,20 @@ export const MODEL_URLS = {
   bush: null,
   fern: null,
   grass: null,
-  tent: '/models/camping_tent.glb', // used by one camp tent only (props.js camp())
+  tent: `${BASE}models/camping_tent.glb`, // used by one camp tent only (props.js camp())
   cabin: null,
   rangerStation: null,
   watchtower: null,
   car: null,
   // Camping pack (props.js Builder.place): cloned whole, or one named piece (firewood, supplies).
-  backpack: '/models/camping_backpack.glb',
-  sleepingBag: '/models/sleeping_bag.glb',
-  lantern: '/models/camping_lantern.glb',
-  chair: '/models/camping_chair.glb',
-  cooler: '/models/camping_cooler.glb',
-  axe: '/models/camping_axe.glb',
-  firewood: '/models/firewood.glb',
-  supplies: '/models/camping_supplies.glb',
+  backpack: `${BASE}models/camping_backpack.glb`,
+  sleepingBag: `${BASE}models/sleeping_bag.glb`,
+  lantern: `${BASE}models/camping_lantern.glb`,
+  chair: `${BASE}models/camping_chair.glb`,
+  cooler: `${BASE}models/camping_cooler.glb`,
+  axe: `${BASE}models/camping_axe.glb`,
+  firewood: `${BASE}models/firewood.glb`,
+  supplies: `${BASE}models/camping_supplies.glb`,
 };
 
 // shortcut: one fixed timeout for every model, so a stalled request can't hang the loading screen; raise it if GLBs grow large.
