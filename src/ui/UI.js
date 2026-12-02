@@ -285,6 +285,7 @@ export class UI {
   /** Capture jumpscare: a hard white-to-red flash that settles into a red vignette. Cut, not faded. */
   setScare(on) {
     this.fade.classList.toggle("scare", on);
+    this.hud.classList.toggle("scared", on); // prompt, tracker, notice, caption and crosshair all go for the scare
   }
 
   /** Black overlay between cuts, 0 (clear) to 1 (black). */

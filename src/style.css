@@ -133,6 +133,7 @@ canvas { position: fixed; inset: 0; display: block; }
 
 /* Opening cinematic: black dips between cuts, letterbox bars, skip hint. */
 .fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; }
+#hud.scared > * { visibility: hidden; }
 .fade.scare { background: radial-gradient(ellipse at center, rgba(120, 0, 0, 0) 30%, rgba(110, 0, 0, 0.85) 100%); animation: scare-flash 0.35s ease-out forwards; }
 @keyframes scare-flash { 0% { background: #fff; opacity: 1; } 100% { opacity: 1; } }
 .cinematic { position: fixed; inset: 0; pointer-events: none; }
