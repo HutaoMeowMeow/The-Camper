@@ -29,6 +29,17 @@ export const MODEL_URLS = {
   axe: `${BASE}models/camping_axe.glb`,
   firewood: `${BASE}models/firewood.glb`,
   supplies: `${BASE}models/camping_supplies.glb`,
+  // Phase 0/1 environment kits (generate_environment_kit.py): pieces are placed by name.
+  kitRocks: `${BASE}models/kit_rocks.glb`,
+  kitWood: `${BASE}models/kit_wood.glb`,
+  firepit: `${BASE}models/env_firepit.glb`,
+  kitSigns: `${BASE}models/kit_signs.glb`,
+  kitTents: `${BASE}models/kit_tents.glb`,
+  kitLine: `${BASE}models/kit_line.glb`,
+  kitCar: `${BASE}models/kit_car.glb`,
+  kitCamera: `${BASE}models/kit_camera.glb`,
+  kitBoat: `${BASE}models/kit_boat.glb`,
+  kitDock: `${BASE}models/kit_dock.glb`,
   // Skinned, 10 clips (kept on the root's .animations); watcher.js clones it per appearance.
   watcher: `${BASE}models/watcher.glb`,
 };

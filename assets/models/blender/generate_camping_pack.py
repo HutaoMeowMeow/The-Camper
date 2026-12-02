@@ -28,6 +28,7 @@ ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 FORCE = "--force" in ARGS
 ONLY = next((a.split("=", 1)[1].split(",") for a in ARGS if a.startswith("--only=")), None)
 TAU = math.tau
+EXPORT_OPTS = {}  # extra glTF exporter options (bl_common sets export_vertex_color)
 SMOOTH = math.radians(48)  # edges sharper than this get split normals; 6+-sided tubes stay smooth
 
 
@@ -942,6 +943,8 @@ def run(stem, root_name, prefix, build, expect):
 
     islands = 0
     for o in meshes:
+        if o.get("lettered"):  # raised text from a font curve has open letter walls; the rest of the mesh is not checked then
+            continue
         n, bad = check_islands(o)
         islands += n
         assert not bad, f"{o.name}: " + "; ".join(bad[:3])
@@ -956,7 +959,7 @@ def run(stem, root_name, prefix, build, expect):
     os.makedirs(os.path.dirname(glb), exist_ok=True)
     bpy.context.preferences.filepaths.save_version = 0  # no .blend1 backup next to the asset
     bpy.ops.wm.save_as_mainfile(filepath=blend)
-    bpy.ops.export_scene.gltf(filepath=glb, export_format="GLB", export_apply=True, export_yup=True)
+    bpy.ops.export_scene.gltf(filepath=glb, export_format="GLB", export_apply=True, export_yup=True, **EXPORT_OPTS)
 
     reset()
     bpy.ops.import_scene.gltf(filepath=glb)
@@ -969,7 +972,7 @@ def run(stem, root_name, prefix, build, expect):
     assert (glo - lo).length < 1e-3 and (ghi - hi).length < 1e-3, "bounds changed through export"
     for name in alpha_mats:
         bsdf = next(n for n in bpy.data.materials[name].node_tree.nodes if n.type == "BSDF_PRINCIPLED")
-        assert bsdf.inputs["Alpha"].default_value < 1, f"{name} lost its transparency"
+        assert bsdf.inputs["Alpha"].is_linked or bsdf.inputs["Alpha"].default_value < 1, f"{name} lost its transparency"
     return dict(objects=len(meshes), tris=tris, materials=mats, dims=dims, bytes=os.path.getsize(glb), blend=blend, glb=glb)
 
 
@@ -995,4 +998,5 @@ def main():
         sys.exit(1)
 
 
-main()
+if __name__ == "__main__":
+    main()

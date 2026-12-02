@@ -180,8 +180,14 @@ export const STICK_FIGURE = (s) => [
 ];
 
 function logSeat(b, lx, lz, ry, length = 2.2) {
-  b.put('cyl', C.wood, lx, 0.22, lz, 0.44, length, 0.44, ry, 0, PI / 2);
+  b.place('kitWood', () => b.put('cyl', C.wood, lx, 0.22, lz, 0.44, length, 0.44, ry, 0, PI / 2), lx, 0, lz,
+    { ry, piece: length > 2 ? 'Wood_LogSeatLong' : 'Wood_LogSeatShort' });
   b.box(lx, lz, length, 0.44, ry);
+}
+
+/** Stump from the Blender wood kit (`piece`), or a plain cylinder. */
+function stump(b, lx, lz, d, piece) {
+  b.place('kitWood', () => b.put('cyl', C.wood, lx, 0.25, lz, d, 0.5, d), lx, 0, lz, { piece });
 }
 
 // Footprint of public/models/camping_tent.glb (see assets/models/blender/generate_camping_tent.py):
@@ -196,7 +202,7 @@ const TENT_GLB_COLLIDERS = [
 ];
 
 /** `blender` uses the Blender tent model when it loaded; otherwise (and for every other tent) the procedural one. */
-function tent(b, lx, lz, ry, color, { collapsed = false, glowing = false, blender = false } = {}) {
+function tent(b, lx, lz, ry, color, { collapsed = false, glowing = false, blender = false, piece = collapsed ? 'Tent_CollapsedBlue' : glowing ? 'Tent_Lit' : 'Tent_Closed' } = {}) {
   b.within(lx, lz, ry, () => {
     const build = () => {
       if (collapsed) {
@@ -211,7 +217,7 @@ function tent(b, lx, lz, ry, color, { collapsed = false, glowing = false, blende
       for (const [x, z, sx, sz] of TENT_GLB_COLLIDERS) b.box(x, z, sx, sz);
       b.reserve(0, 0, 1.3); // the open door shows the groundsheet; keep grass from growing through it
     } else {
-      if (!blender) build();
+      if (!blender) b.place('kitTents', build, 0, 0, 0, { piece }); // Blender fabric/poles/seams; `color` is the procedural fallback's
       b.box(0, 0, 2.3, 2.7);
     }
   });
@@ -261,13 +267,15 @@ function camp(b) {
   b.frame(s.x, s.z);
 
   // Fire pit (the light and flames are added by Forest).
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * TAU;
-    b.put('ico', C.stone, Math.cos(a) * 0.8, 0.06, Math.sin(a) * 0.8, 0.34, 0.24, 0.3, a);
-  }
-  b.put('cyl', C.ash, 0, 0.01, 0, 1.4, 0.03, 1.4);
-  b.put('cyl', C.charred, 0, 0.12, 0, 0.16, 1.0, 0.16, 0.4, 0, PI / 2);
-  b.put('cyl', C.charred, 0, 0.15, 0, 0.14, 0.9, 0.14, 2.1, 0, PI / 2);
+  b.place('firepit', () => {
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * TAU;
+      b.put('ico', C.stone, Math.cos(a) * 0.8, 0.06, Math.sin(a) * 0.8, 0.34, 0.24, 0.3, a);
+    }
+    b.put('cyl', C.ash, 0, 0.01, 0, 1.4, 0.03, 1.4);
+    b.put('cyl', C.charred, 0, 0.12, 0, 0.16, 1.0, 0.16, 0.4, 0, PI / 2);
+    b.put('cyl', C.charred, 0, 0.15, 0, 0.14, 0.9, 0.14, 2.1, 0, PI / 2);
+  }, 0, 0, 0);
   b.put('glowIco', C.ember, 0, 0.06, 0, 0.7, 0.1, 0.7);
   b.post(0, 0, 0.95);
   b.light('campfire', 0, 0.9, 0, 0xff8a3c, 30, 26, 1.6);
@@ -283,7 +291,7 @@ function camp(b) {
   b.box(-1.7, 2.4, 0.66, 0.9, 2.2);
 
   // Stump with a dead lantern.
-  b.put('cyl', C.wood, -2.9, 0.25, -2.4, 0.6, 0.5, 0.6);
+  stump(b, -2.9, -2.4, 0.6, 'Wood_StumpLantern');
   b.post(-2.9, -2.4, 0.32);
   b.place('lantern', () => b.group(LANTERN(false), -2.9, 0.5, -2.4), -2.9, 0.5, -2.4, { ry: 0.7 })
     ?.getObjectByName('Lantern_Flame').removeFromParent(); // burnt out
@@ -317,7 +325,7 @@ function camp(b) {
     for (let i = 0; i < 6; i++) b.put('cyl', C.wood, 10.5, 0.12 + Math.floor(i / 3) * 0.22, -1.3 + (i % 3) * 0.24 + Math.floor(i / 3) * 0.12, 0.22, 1.0, 0.22, 0, 0, PI / 2);
   }, 10.5, 0, -1);
   b.box(10.5, -1, 1.0, 0.85);
-  b.put('cyl', C.wood, 10.2, 0.25, 1.3, 0.55, 0.5, 0.55);
+  stump(b, 10.2, 1.3, 0.55, 'Wood_StumpChop');
   // Blade sunk 3 cm into the stump top, handle rising toward camp; 0.29 m: blade centre to the footprint centre.
   b.place('axe', () => {
     b.put('box', C.wood, 10.2, 0.75, 1.3, 0.05, 0.7, 0.04, 0, 0, 0.5);
@@ -327,18 +335,26 @@ function camp(b) {
 
   // Clothesline between two posts.
   for (const z of [-3, -9]) { b.put('cyl', C.wood, -11, 1.0, z, 0.08, 2.0, 0.08); b.post(-11, z, 0.1); }
-  b.put('box', C.pale, -11, 1.9, -6, 0.015, 0.015, 6);
-  b.put('box', 0x6a6a72, -11, 1.6, -5.2, 0.04, 0.6, 0.5);
-  b.put('box', 0x8a2a24, -11, 1.65, -7.3, 0.04, 0.5, 0.45);
+  if (b.place('kitLine', null, -11, 1.8, -6, { piece: 'Line_Rope' })) { // sagging rope, draped shirt and towel from Blender
+    b.place('kitLine', null, -11, 1.19, -5.21, { ry: PI / 2, piece: 'Line_Shirt' });
+    b.place('kitLine', null, -11, 1.33, -7.11, { ry: PI / 2, piece: 'Line_Towel' });
+  } else {
+    b.put('box', C.pale, -11, 1.9, -6, 0.015, 0.015, 6);
+    b.put('box', 0x6a6a72, -11, 1.6, -5.2, 0.04, 0.6, 0.5);
+    b.put('box', 0x8a2a24, -11, 1.65, -7.3, 0.04, 0.5, 0.45);
+  }
 
   // A camera on a tripod pointed at the trees, still recording.
   b.within(-3, -9, PI, () => {
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * TAU;
-      b.put('cyl', C.metal, Math.sin(a) * 0.22, 0.65, Math.cos(a) * 0.22, 0.025, 1.35, 0.025, a, 0.33);
+    if (b.place('kitCamera', null, 0, 0, 0, { piece: 'Cam_Tripod' })) b.place('kitCamera', null, 0, 1.297, -0.03, { piece: 'Cam_Body' });
+    else {
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * TAU;
+        b.put('cyl', C.metal, Math.sin(a) * 0.22, 0.65, Math.cos(a) * 0.22, 0.025, 1.35, 0.025, a, 0.33);
+      }
+      b.put('box', C.black, 0, 1.35, 0, 0.16, 0.12, 0.24);
+      b.put('cyl', C.black, 0, 1.36, 0.16, 0.08, 0.1, 0.08, 0, PI / 2);
     }
-    b.put('box', C.black, 0, 1.35, 0, 0.16, 0.12, 0.24);
-    b.put('cyl', C.black, 0, 1.36, 0.16, 0.08, 0.1, 0.08, 0, PI / 2);
     b.put('glowBox', C.recording, 0.06, 1.43, -0.12, 0.025, 0.025, 0.01);
     b.post(0, 0, 0.3);
   });
@@ -573,15 +589,19 @@ function watchtower(b) {
 function lake(b) {
   // Dock reaching west from the east shore.
   b.frame(-28.5, -30, 0, WATER_Y);
-  b.put('box', C.wood, 0, 0.3, 0, 9, 0.1, 1.6);
-  for (const x of [-4.2, -1.4, 1.4, 4.2]) for (const z of [-0.8, 0.8]) b.put('cyl', C.darkWood, x, -1, z, 0.16, 2.8, 0.16);
+  if (!b.place('kitDock', null, 0, 0.18, 0, { piece: 'Dock_Deck' })) b.put('box', C.wood, 0, 0.3, 0, 9, 0.1, 1.6);
+  if (!b.place('kitDock', null, 0, -2.4, 0, { piece: 'Dock_Piles' })) {
+    for (const x of [-4.2, -1.4, 1.4, 4.2]) for (const z of [-0.8, 0.8]) b.put('cyl', C.darkWood, x, -1, z, 0.16, 2.8, 0.16);
+  }
   // The GLB flame alone is a 2 cm speck from shore; a mantle glow inside the glass keeps the old beacon.
   if (b.place('lantern', () => b.group(LANTERN(true), -4, 0.35, 0.5), -4, 0.35, 0.5)) b.put('glowIco', C.warm, -4, 0.48, 0.5, 0.075, 0.085, 0.075);
   b.platform(0, 0, 9, 1.6, 0.35);
   b.colliders.push({ ...createCircleCollider(LAKE.x, LAKE.z, 12), h: 0 }); // deep water: blocks walking, not sight
 
   // An upturned rowboat on the shore.
-  b.frame(-31, -12, 0.6).put('prism', C.boat, 0, 0.3, 0, 1.3, 0.5, 3.2); // propped on stones: room to crawl under (src/player/Hiding.js)
+  b.frame(-31, -12, 0.6); // propped on stones: room to crawl under (src/player/Hiding.js)
+  if (!b.place('kitBoat', null, 0, 0.1, 0, { piece: 'Boat_Hull' })) b.put('prism', C.boat, 0, 0.3, 0, 1.3, 0.5, 3.2);
+  b.place('kitBoat', null, 1.7, 0, 0.3, { ry: 1.35, piece: 'Boat_Oar' });
   for (const [x, z] of [[-0.6, -1.1], [0.6, -1.1], [-0.6, 1.1], [0.6, 1.1]]) b.put('ico', C.stone, x, 0.15, z, 0.3, 0.32, 0.3, x * z);
   b.box(0, 0, 1.3, 3.2);
   b.reserve(0, 0, 2);
@@ -637,17 +657,24 @@ function ritual(b) {
 function trailhead(b) {
   const s = SITES.trailhead;
   b.frame(s.x + 4.5, s.z + 3, 0.12);
-  b.model('car', () => {
-    b.put('box', 0x4a1c1a, 0, 0.6, 0, 1.8, 0.75, 4.3);
-    b.put('box', 0x15181b, 0, 1.28, -0.2, 1.6, 0.62, 2.2);
-    for (const [x, z] of [[-0.85, 1.35], [0.85, 1.35], [-0.85, -1.35], [0.85, -1.35]]) b.put('cyl', C.black, x, 0.33, z, 0.66, 0.25, 0.66, 0, 0, PI / 2);
+  const lamps = () => {
     for (const x of [-0.6, 0.6]) {
       b.put('glowBox', 0x8a8058, x, 0.68, 2.16, 0.3, 0.12, 0.03); // headlights, battery nearly flat
       b.put('box', 0x5a0f0c, x, 0.7, -2.16, 0.3, 0.1, 0.03);
     }
-    const open = 1.0;
+  };
+  const open = 1.0; // driver's door ajar
+  // The same Blender car as the opening cinematic (kit_car.glb, front is -Z there, +Z here), turned to face the road.
+  if (b.place('kitCar', null, 0, 0, 0, { ry: PI, piece: 'Car_Body' })) {
+    lamps();
+    b.place('kitCar', null, 0.92 + 0.5 * Math.sin(open), 0.59, 0.85 - 0.5 * Math.cos(open), { ry: PI - open, piece: 'Car_Door' });
+  } else {
+    b.put('box', 0x4a1c1a, 0, 0.6, 0, 1.8, 0.75, 4.3);
+    b.put('box', 0x15181b, 0, 1.28, -0.2, 1.6, 0.62, 2.2);
+    for (const [x, z] of [[-0.85, 1.35], [0.85, 1.35], [-0.85, -1.35], [0.85, -1.35]]) b.put('cyl', C.black, x, 0.33, z, 0.66, 0.25, 0.66, 0, 0, PI / 2);
+    lamps();
     b.put('box', 0x4a1c1a, -0.9 - 0.5 * Math.sin(open), 0.9, 0.4 - 0.5 * Math.cos(open), 0.06, 0.7, 1.0, open);
-  });
+  }
   b.box(0, 0, 1.9, 4.4);
   b.reserve(0, 0, 3);
 
@@ -668,25 +695,32 @@ function trailhead(b) {
 }
 
 /** Subtle story beats along the road-to-camp trail: no lights, no markers, nothing that glows. */
-/** A trail signpost at (x, z); planks: [[target x, z], height, color, droop?, blaze?]. post = false adds planks only. */
+// The Blender plank (kit_signs.glb) for each plank colour: painted CAMP, old and faded, or burnt black.
+const SIGN_PLANK = new Map([[C.wood, 'Sign_Plank_Camp'], [C.darkWood, 'Sign_Plank_Faded'], [C.charred, 'Sign_Plank_Burnt']]);
+
+/**
+ * A trail signpost at (x, z); planks: [[target x, z], height, color, droop?, blaze?, piece?]. post = false adds planks only.
+ * `piece` overrides the kit plank chosen by colour (e.g. 'Sign_Plank_OldCamp').
+ */
 export function signpost(b, x, z, planks, post = true) {
   b.frame(x, z);
   if (post) {
-    b.put('cyl', C.darkWood, 0, 0.85, 0, 0.1, 1.7, 0.1);
+    b.place('kitSigns', () => b.put('cyl', C.darkWood, 0, 0.85, 0, 0.1, 1.7, 0.1), 0, 0, 0, { piece: 'Sign_Post' });
     b.post(0, 0, 0.08);
   }
-  for (const [[tx, tz], y, color, droop = 0, blaze = false] of planks) {
+  for (const [[tx, tz], y, color, droop = 0, blaze = false, piece] of planks) {
     const len = Math.hypot(tx - x, tz - z);
     const dx = (tx - x) / len, dz = (tz - z) / len;
     const ry = Math.atan2(-dz, dx); // plank's long side points at the target
-    b.put('box', color, dx * 0.45, y, dz * 0.45, 0.85, 0.14, 0.03, ry, 0, droop);
+    b.place('kitSigns', () => b.put('box', color, dx * 0.45, y, dz * 0.45, 0.85, 0.14, 0.03, ry, 0, droop),
+      dx * 0.5, y - 0.075, dz * 0.5, { ry, roll: droop, piece: piece ?? SIGN_PLANK.get(color) ?? 'Sign_Plank_Faded' });
     if (blaze) b.put('box', C.white, dx * 0.7, y, dz * 0.7, 0.12, 0.08, 0.035, ry); // same paint as the trail blazes
   }
 }
 
 function roadToCamp(b) {
   // Forks: the plank that points toward camp carries a white blaze; the others are old or broken.
-  signpost(b, -1.2, 61.4, [[[-2, 46], 1.5, C.wood, 0, true], [[-20, 65], 1.32, C.darkWood, -0.5], [[4, 77], 1.2, C.darkWood]]);
+  signpost(b, -1.2, 61.4, [[[-2, 46], 1.5, C.wood, 0, true], [[-20, 65], 1.32, C.darkWood, -0.5, false, 'Sign_Plank_OldCamp'], [[4, 77], 1.2, C.darkWood]]);
   signpost(b, 3.3, 30.8, [[[3, 16], 1.5, C.wood, 0, true], [[22, 33], 1.25, C.charred, 0.9]]);
 
   // Long, narrow bare prints crossing the trail, too far apart for a person walking.
@@ -717,7 +751,8 @@ function oldCamp(b) {
     b.put('ico', 0x5f5d58, Math.cos(a) * 0.7, 0.05, Math.sin(a) * 0.7, 0.3, 0.2, 0.26, a);
   }
   b.put('cyl', C.ash, 0, 0.01, 0, 1.2, 0.02, 1.2);
-  tent(b, 3.5, 2.5, 2.4, 0x5f5a48, { collapsed: true });
+  tent(b, 3.5, 2.5, 2.4, 0x5f5a48, { collapsed: true, piece: 'Tent_CollapsedOlive' });
+  b.place('kitCamera', null, 2.5, 0, 1.3, { ry: 0.6, roll: 1.45, piece: 'Cam_Body' }); // the Chapter Four camcorder, dropped beside the canvas
   // Rusted grill.
   b.put('box', C.rust, -2.5, 0.75, 1.5, 0.8, 0.05, 0.5);
   for (const [x, z] of [[-2.85, 1.3], [-2.15, 1.3], [-2.85, 1.7], [-2.15, 1.7]]) b.put('box', C.rust, x, 0.37, z, 0.04, 0.75, 0.04);

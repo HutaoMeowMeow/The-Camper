@@ -64,7 +64,19 @@ export function createFigure(color, { eyes = true, pack = false } = {}) {
 }
 
 /** The camper's car: 5 draw calls and one spotlight standing in for both headlights. Front is local -Z. */
-function createCar() {
+/** One piece of the shared Blender car (kit_car.glb, also the trailhead car), centred on x/z; `rest` sits it on y = 0, else centres y. */
+function carPiece(models, name, rest, z = 0) {
+  const source = models?.get('kitCar')?.getObjectByName(name);
+  if (!source) return null;
+  const piece = source.clone();
+  piece.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(piece, true);
+  const c = box.getCenter(new THREE.Vector3());
+  piece.position.set(piece.position.x - c.x, piece.position.y - (rest ? box.min.y : c.y), piece.position.z - c.z + z);
+  return piece;
+}
+
+function createCar(models) {
   const paint = 0x2b3238;
   const body = [
     tinted(new THREE.BoxGeometry(1.8, 0.75, 4.3), paint, at(0, 0.62, 0)),
@@ -77,14 +89,15 @@ function createCar() {
   }
   const car = new THREE.Group();
   car.rotation.order = 'YXZ'; // yaw, then pitch along the car's own axis
-  car.add(new THREE.Mesh(mergeGeometries(body), new THREE.MeshLambertMaterial({ vertexColors: true })));
+  const shell = carPiece(models, 'Car_Body', true) ?? new THREE.Mesh(mergeGeometries(body), new THREE.MeshLambertMaterial({ vertexColors: true }));
+  car.add(shell);
 
   // Driver's door (left-hand drive) hinges at its front edge.
   const door = new THREE.Group();
   door.position.set(-0.92, 0.9, -0.85);
   const panel = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.62, 1.0), new THREE.MeshLambertMaterial({ color: paint }));
   panel.position.z = 0.5;
-  door.add(panel);
+  door.add(carPiece(models, 'Car_Door', false, 0.5) ?? panel);
   car.add(door);
 
   const lamps = (z, w) => mergeGeometries([-0.6, 0.6].map((x) => new THREE.BoxGeometry(w, 0.13, 0.03).translate(x, 0.7, z)));
@@ -117,11 +130,11 @@ function createCar() {
  * looks at the forest, then the camera settles into the player's eyes. The car stays parked afterwards.
  */
 export class Opening {
-  constructor(scene, groundHeight, colliders) {
+  constructor(scene, groundHeight, colliders, models) {
     this.scene = scene;
     this.ground = groundHeight;
     this.baseFog = scene.fog.density;
-    Object.assign(this, createCar());
+    Object.assign(this, createCar(models));
     this.camper = createFigure(0x2f3a2c, { eyes: false, pack: true });
     scene.add(this.car, this.camper);
     colliders.push(createCollider(CAR_STOP.x, CAR_STOP.y, 1.9, 4.4, CAR_YAW)); // the parked car is solid

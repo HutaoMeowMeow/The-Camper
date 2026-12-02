@@ -46,7 +46,7 @@ export class Game {
     this.scene.add(this.watcher);
 
     // New Game starts on the road: the opening cinematic, then the walk to camp.
-    this.opening = new Opening(this.scene, ground, this.environment.colliders);
+    this.opening = new Opening(this.scene, ground, this.environment.colliders, models);
     this.journey = new Journey(this.scene, ground, watcher());
     this.roadSpawn = new THREE.Vector3(ROAD_SPAWN[0], ground(...ROAD_SPAWN), ROAD_SPAWN[1]);
     this.hiding = new Hiding(camera, this.player, this.flashlight, ui, ground);
