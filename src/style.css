@@ -303,6 +303,33 @@ canvas { position: fixed; inset: 0; display: block; }
 .journal-body li.done::before { content: '■'; }
 .journal-done { color: var(--faint); font-size: 0.9rem; margin-top: 0.2rem; }
 
+/* Chapter Two: Sam's phone and Eli's camera, opened over the pause menu. */
+.phone-view .note kbd, .footage-view .note kbd { font: inherit; color: var(--fg); border: 1px solid var(--faint); padding: 0.15em 0.45em; margin-right: 0.4em; }
+.phone {
+  width: min(240px, 70vw);
+  aspect-ratio: 9 / 16;
+  max-height: 46vh;
+  margin-bottom: 1rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--faint);
+  border-radius: 18px;
+  background: radial-gradient(circle at 50% 30%, #18202c, #06080b 75%);
+  box-shadow: 0 0 40px rgba(127, 166, 232, 0.12);
+  animation: phone-glow 2.6s ease-in-out infinite;
+}
+.phone p { margin: 0; }
+.phone-status { display: flex; justify-content: space-between; font: 10px ui-monospace, Consolas, monospace; letter-spacing: 0.15em; color: var(--dim); }
+.phone-time { margin-top: 2.2rem !important; text-align: center; font-size: 2.6rem; font-weight: 300; color: var(--fg); }
+.phone-date { text-align: center; font-size: 0.8rem; color: var(--dim); }
+.phone-alert { margin-top: 1.6rem; padding: 0.55rem 0.7rem; border-radius: 10px; background: rgba(216, 210, 196, 0.08); }
+.phone-alert-label { font: 10px ui-monospace, Consolas, monospace; letter-spacing: 0.15em; text-transform: uppercase; color: var(--accent); }
+.phone-alert-name { margin-top: 0.25rem !important; color: var(--fg); }
+.phone-alert-detail { font-size: 0.8rem; font-style: italic; color: var(--dim); }
+@keyframes phone-glow { 0%, 100% { box-shadow: 0 0 40px rgba(127, 166, 232, 0.12); } 50% { box-shadow: 0 0 22px rgba(127, 166, 232, 0.04); } }
+.footage-canvas { width: min(560px, 80vw); aspect-ratio: 16 / 9; height: auto; border: 1px solid var(--faint); background: #000; image-rendering: pixelated; }
+.footage-meta { min-height: 2.6em; max-width: min(560px, 80vw); margin: 0.6rem 0 0.4rem; font-size: 0.9rem; font-style: italic; line-height: 1.45; color: var(--dim); }
+@media (prefers-reduced-motion: reduce) { .phone { animation: none; } }
+
 .hint { min-height: 1.3em; margin-top: 1.4rem; color: #c8645a; font-size: 0.9rem; }
 
 .note { margin-top: 0.6rem; font-size: 0.8rem; color: var(--faint); }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { ObjectiveManager } from './objectives.js';
+import { ObjectiveManager, ACTIVE } from './objectives.js';
 import { OBJECTIVES, POINTS } from './chapterOne.js';
+import { C2_OBJECTIVES, C2_POINTS, ChapterTwo } from './chapterTwo.js';
 import { segmentCrossesBox } from '../world/collision.js';
 import { AIM_HEIGHT } from '../world/watcher.js';
 
@@ -17,20 +18,23 @@ const blockersFor = (p, colliders) => colliders.filter((c) => {
   return c.r === undefined && Math.min(c.hx, c.hz) < 0.4 && Math.max(c.hx, c.hz) > 1.2 && d < p.r + c.bound && d > c.bound + 0.5;
 });
 
-/** Chapter one at runtime: notices what the player reaches, sees and examines, feeds the objectives, runs their scripted moments. */
+/** Chapters one and two at runtime: notices what the player reaches, sees and examines, feeds the objectives, runs their scripted moments. */
 export class Chapter {
-  /** `figure` is the Watcher that stands on the lake path. */
-  constructor(scene, groundHeight, colliders, forest, ui, figure) {
+  /** `figure` is the Watcher: on the lake path in chapter one, the encounter in chapter two. `hiding`: the player's Hiding. */
+  constructor(scene, groundHeight, colliders, forest, ui, figure, hiding) {
     this.forest = forest;
     this.ui = ui;
-    this.objectives = new ObjectiveManager(OBJECTIVES);
-    this.points = POINTS.map((p) => ({ ...p, height: groundHeight(p.x, p.z) + (p.y ?? 0), blockers: p.kind === 'examine' ? blockersFor(p, colliders) : null }));
+    this.hiding = hiding;
+    this.ground = groundHeight;
+    this.objectives = new ObjectiveManager([...OBJECTIVES, ...C2_OBJECTIVES]);
+    // Chapter two's first: where both have something at the same spot (phone, camera), the live one wins the prompt.
+    this.points = [...C2_POINTS, ...POINTS].map((p) => ({ ...p, height: groundHeight(p.x, p.z) + (p.y ?? 0), blockers: p.kind === 'examine' ? blockersFor(p, colliders) : null }));
     this.byId = new Map(this.points.map((p) => [p.id, p]));
 
-    const [x, z] = WATCHER.at;
     this.figure = figure;
-    this.figure.position.set(x, groundHeight(x, z), z);
     scene.add(this.figure);
+    this.two = new ChapterTwo({ scene, ground: groundHeight, colliders, forest, ui, figure, hiding, objectives: this.objectives, mark: (flag) => this.mark(flag) });
+    this.openView = () => {}; // Game sets this: pauses and shows a menu view (phone, footage)
 
     this.forward = new THREE.Vector3();
     this.to = new THREE.Vector3();
@@ -42,7 +46,11 @@ export class Chapter {
     this.forest.fireLevel = 1;
     this.fireTime = -1;
     this.figure.visible = false;
-    this.focus = null;
+    this.watching = false;
+    this.focus = this.viewing = null;
+    this.promptText = '';
+    this.two.reset();
+    this.hiding.reset();
     this.ui.resetHud();
   }
 
@@ -59,8 +67,13 @@ export class Chapter {
     for (const { type, objective } of this.objectives.takeEvents()) {
       if (type === 'completed') this.ui.notify('Objective completed', objective.title);
       else if (objective.optional) this.ui.notify('Optional objective', objective.title);
-      if (type === 'activated' && objective.event === 'fireDies') this.fireTime = 0;
-      if (type === 'activated' && objective.event === 'watcher') this.showWatcher();
+      if (type !== 'activated' || !objective.event) continue;
+      if (objective.event === 'fireDies') this.fireTime = 0;
+      else if (objective.event === 'watcher') this.showWatcher();
+      else {
+        if (objective.event === 'encounter') this.watching = false; // chapter two's AI takes the figure from here
+        this.two.event(objective.event);
+      }
     }
     this.ui.setTracker(this.objectives.current());
   }
@@ -69,41 +82,71 @@ export class Chapter {
     const eye = camera.position;
     camera.getWorldDirection(this.forward);
     let focus = null;
-    let best = EXAMINE_FACING;
-    for (const p of this.points) {
-      const dx = p.x - eye.x;
-      const dz = p.z - eye.z;
-      if (dx * dx + dz * dz > p.r * p.r) continue;
-      if (p.kind === 'zone') {
-        this.mark(p.id);
-        continue;
-      }
-      const facing = this.forward.dot(this.to.set(dx, p.height - eye.y, dz).normalize());
-      if (p.kind === 'spot') {
-        if (facing > SPOT_FACING && !this.objectives.has(p.id)) {
-          this.ui.setCaption(p.text);
+    let prompt;
+    if (this.hiding.active) prompt = this.hiding.prompt(eye, this.forward);
+    else {
+      let best = EXAMINE_FACING;
+      for (const p of this.points) {
+        if (p.when && this.objectives.state(p.when) !== ACTIVE) continue;
+        const dx = p.x - eye.x;
+        const dz = p.z - eye.z;
+        if (dx * dx + dz * dz > p.r * p.r) continue;
+        if (p.kind === 'zone') {
+          if (p.text && !this.objectives.has(p.id)) this.ui.setCaption(p.text);
           this.mark(p.id);
+          continue;
         }
-      } else if (facing > best && !p.blockers.some((c) => segmentCrossesBox(c, eye.x, eye.z, p.x, p.z))) {
-        best = facing;
-        focus = p;
+        const facing = this.forward.dot(this.to.set(dx, p.height - eye.y, dz).normalize());
+        if (p.kind === 'spot') {
+          if (facing > SPOT_FACING && !this.objectives.has(p.id)) {
+            this.ui.setCaption(p.text);
+            this.mark(p.id);
+          }
+        } else if (facing > best && !p.blockers.some((c) => segmentCrossesBox(c, eye.x, eye.z, p.x, p.z))) {
+          best = facing;
+          focus = p;
+        }
       }
+      prompt = focus ? `${focus.verb ?? 'Examine'} ${focus.label}` : this.hiding.prompt(eye, this.forward);
     }
-    if (focus !== this.focus) {
-      this.focus = focus;
-      this.ui.setPrompt(focus ? `Examine ${focus.label}` : '');
+    this.focus = focus;
+    if (prompt !== this.promptText) {
+      this.promptText = prompt;
+      this.ui.setPrompt(prompt);
     }
+    // Only counts while it is the objective, so hiding earlier can't complete it in advance.
+    if (this.hiding.hidden && this.objectives.state('c2.hide') === ACTIVE) this.mark('hide.boat');
+    this.two.update(dt, eye, this.forward);
     this.updateEvents(dt, eye);
   }
 
-  /** E: read what the focused thing shows, and record it. */
+  /** E: read what the focused thing shows and record it, open its view, or crawl under / out of a hiding spot. */
   interact() {
-    if (!this.focus) return;
-    this.ui.setCaption(this.focus.text);
-    this.mark(this.focus.id);
+    const p = this.focus;
+    if (this.hiding.active || !p) return this.hiding.interact();
+    if (p.view) {
+      this.viewing = p;
+      this.openView(p.view);
+      return;
+    }
+    this.ui.setCaption(p.text);
+    this.mark(p.id);
+  }
+
+  /** Back from the phone or the footage. The footage only counts once it was watched to the last clip. */
+  closeView() {
+    const p = this.viewing;
+    this.viewing = null;
+    if (!p) return;
+    if (p.view === 'footage' && !this.ui.footage.finished) return this.ui.setCaption('You stop it before the end.');
+    this.ui.setCaption(p.text);
+    this.mark(p.id);
   }
 
   showWatcher() {
+    const [x, z] = WATCHER.at;
+    this.figure.position.set(x, this.ground(x, z), z);
+    this.watching = true;
     this.watchTime = this.seen = 0;
     this.figure.show('watch'); // faces the player on its first update
   }
@@ -114,13 +157,15 @@ export class Chapter {
       const k = THREE.MathUtils.smoothstep(this.fireTime, FIRE.delay, FIRE.delay + FIRE.fade);
       this.forest.fireLevel = 1 - (1 - FIRE.low) * k;
     }
-    if (this.figure.visible) {
-      this.watchTime += dt;
-      const f = this.figure.position;
-      this.figure.behave('watch', eye.x, eye.z);
-      const inView = this.forward.dot(this.to.set(f.x - eye.x, f.y + AIM_HEIGHT - eye.y, f.z - eye.z).normalize()) > 0.8;
-      if (inView) this.seen += dt;
-      if ((this.seen > 1 && !inView) || Math.hypot(f.x - eye.x, f.z - eye.z) < WATCHER.near || this.watchTime > WATCHER.linger) this.figure.behave('hide');
+    if (!this.watching) return;
+    this.watchTime += dt;
+    const f = this.figure.position;
+    this.figure.behave('watch', eye.x, eye.z);
+    const inView = this.forward.dot(this.to.set(f.x - eye.x, f.y + AIM_HEIGHT - eye.y, f.z - eye.z).normalize()) > 0.8;
+    if (inView) this.seen += dt;
+    if ((this.seen > 1 && !inView) || Math.hypot(f.x - eye.x, f.z - eye.z) < WATCHER.near || this.watchTime > WATCHER.linger) {
+      this.figure.behave('hide');
+      this.watching = false;
     }
     this.figure.update(dt);
   }

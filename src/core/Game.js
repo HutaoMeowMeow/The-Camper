@@ -6,6 +6,7 @@ import { Flashlight } from '../player/Flashlight.js';
 import { Opening, Journey, createFigure, ROAD_SPAWN, CAR_YAW } from './Opening.js';
 import { Chapter } from './Chapter.js';
 import { Watcher, precompile } from '../world/watcher.js';
+import { Hiding } from '../player/Hiding.js';
 
 // Caps a single step after hitches so the player can't tunnel through 0.2 m walls.
 const MAX_FRAME_DELTA = 0.05;
@@ -48,7 +49,14 @@ export class Game {
     this.opening = new Opening(this.scene, ground, this.environment.colliders);
     this.journey = new Journey(this.scene, ground, watcher());
     this.roadSpawn = new THREE.Vector3(ROAD_SPAWN[0], ground(...ROAD_SPAWN), ROAD_SPAWN[1]);
-    this.chapter = new Chapter(this.scene, ground, this.environment.colliders, this.environment, ui, watcher()); // after Opening adds the car's collider
+    this.hiding = new Hiding(camera, this.player, this.flashlight, ui, ground);
+    // After Opening adds the car's collider. The figure gets colliders: in chapter two it moves on its own.
+    this.chapter = new Chapter(this.scene, ground, this.environment.colliders, this.environment, ui, watcher(this.environment.colliders), this.hiding);
+    // The phone and the footage open over the pause menu, so the world stops while they are looked at.
+    this.chapter.openView = (name) => {
+      this.requestedView = name;
+      document.exitPointerLock();
+    };
 
     this.timer = new THREE.Timer();
     this.timer.connect(document); // ignores time spent in a hidden tab
@@ -157,8 +165,9 @@ export class Game {
       this.ui.hideMenu();
       if (this.state === 'title') return this.startCinematic();
       this.state = this.resumeState;
-      this.player.setEnabled(this.state === 'playing');
+      this.player.setEnabled(this.state === 'playing' && !this.hiding.active);
       this.ui.setCinematic(this.state === 'cinematic');
+      if (this.chapter.viewing) this.chapter.closeView();
     } else if (this.state === 'playing' || this.state === 'cinematic') {
       // Esc (or alt-tab) released the mouse; the cinematic clock stops with it.
       this.resumeState = this.state;
@@ -166,9 +175,9 @@ export class Game {
       this.player.setEnabled(false);
       this.ui.setCinematic(false);
       this.ui.show('pause');
-      if (this.journalRequested) this.ui.show('journal');
+      if (this.requestedView) this.ui.show(this.requestedView);
     }
-    this.journalRequested = false;
+    this.requestedView = null;
   }
 
   onKeyDown(e) {
@@ -183,12 +192,16 @@ export class Game {
       else if (this.ui.mode === 'pause') this.ui.show('journal');
       return;
     }
+    if (this.state === 'paused' && e.code === 'KeyE' && !e.repeat && (this.ui.view === 'phone' || this.ui.view === 'footage')) {
+      this.requestPointerLock(); // E puts the phone or camera down, straight back into the game
+      return;
+    }
     if (this.state !== 'playing') return;
-    if (e.code === 'KeyF' && !e.repeat) this.ui.setFlashlight(this.flashlight.toggle());
+    if (e.code === 'KeyF' && !e.repeat && !this.hiding.active) this.ui.setFlashlight(this.flashlight.toggle());
     if (e.code === 'KeyE' && !e.repeat) this.chapter.interact();
     if (e.code === 'KeyJ' && !e.repeat) {
       // The journal opens over the pause menu, so the world stops while it is read.
-      this.journalRequested = true;
+      this.requestedView = 'journal';
       document.exitPointerLock();
     }
     // Swallow browser shortcuts (Ctrl+S, Ctrl+D, ...) triggered while crouching.
@@ -209,7 +222,8 @@ export class Game {
       if (this.opening.done) this.beginJourney();
     }
     if (this.state === 'playing' && dt > 0) {
-      this.player.update(dt);
+      if (this.hiding.active) this.hiding.update(dt); // drives the camera; the body stays put
+      else this.player.update(dt);
       this.flashlight.update(dt, this.player.yaw, this.player.pitch);
       if (this.journey.update(dt, this.player, this.renderer.camera)) this.chapter.mark('camp.reached');
       this.chapter.update(dt, this.renderer.camera);
@@ -223,6 +237,7 @@ export class Game {
     this.renderer.webgl.setAnimationLoop(null);
     if (document.pointerLockElement) document.exitPointerLock();
     this.player.dispose();
+    this.hiding.dispose();
     this.timer.dispose();
     this.debug?.dispose();
 

@@ -6,7 +6,7 @@ import { plantTree } from './vegetation.js';
 const TAU = Math.PI * 2;
 const PI = Math.PI;
 
-const C = {
+export const C = {
   wood: 0x6b5038, darkWood: 0x3d2c1f, logWall: 0x584232, roof: 0x2e2a26, stone: 0x77756e, ash: 0x1b1a19,
   charred: 0x1a1410, ember: 0xff6a1a, metal: 0x5c6066, rust: 0x6e3b22, red: 0x9a1d16, white: 0xd9d4c4,
   pale: 0xbfb29a, black: 0x0c0c0d, mud: 0x2a2017, dirt: 0x3b2c1f, cloth: 0x9c927c, boat: 0x4f3a2a,
@@ -171,7 +171,7 @@ const LANTERN = (lit) => [
   [lit ? 'glowIco' : 'ico', lit ? C.warm : 0x3a3a30, 0, 0.15, 0, 0.13, 0.17, 0.13],
   ['cyl', C.metal, 0, 0.27, 0, 0.12, 0.05, 0.12],
 ];
-const STICK_FIGURE = (s) => [
+export const STICK_FIGURE = (s) => [
   ['cyl', C.darkWood, 0, 0.5 * s, 0, 0.04 * s, 0.7 * s, 0.04 * s],
   ['cyl', C.darkWood, 0, 0.7 * s, 0, 0.03 * s, 0.6 * s, 0.03 * s, 0, PI / 2],
   ['cyl', C.darkWood, -0.1 * s, 0.05 * s, 0, 0.03 * s, 0.4 * s, 0.03 * s, 0, 0.35],
@@ -508,7 +508,8 @@ function lake(b) {
   b.colliders.push({ ...createCircleCollider(LAKE.x, LAKE.z, 12), h: 0 }); // deep water: blocks walking, not sight
 
   // An upturned rowboat on the shore.
-  b.frame(-31, -12, 0.6).put('prism', C.boat, 0, -0.05, 0, 1.3, 0.5, 3.2);
+  b.frame(-31, -12, 0.6).put('prism', C.boat, 0, 0.3, 0, 1.3, 0.5, 3.2); // propped on stones: room to crawl under (src/player/Hiding.js)
+  for (const [x, z] of [[-0.6, -1.1], [0.6, -1.1], [-0.6, 1.1], [0.6, 1.1]]) b.put('ico', C.stone, x, 0.15, z, 0.3, 0.32, 0.3, x * z);
   b.box(0, 0, 1.3, 3.2);
   b.reserve(0, 0, 2);
 
@@ -594,22 +595,26 @@ function trailhead(b) {
 }
 
 /** Subtle story beats along the road-to-camp trail: no lights, no markers, nothing that glows. */
-function roadToCamp(b) {
-  const signpost = (x, z, planks) => {
-    b.frame(x, z);
+/** A trail signpost at (x, z); planks: [[target x, z], height, color, droop?, blaze?]. post = false adds planks only. */
+export function signpost(b, x, z, planks, post = true) {
+  b.frame(x, z);
+  if (post) {
     b.put('cyl', C.darkWood, 0, 0.85, 0, 0.1, 1.7, 0.1);
     b.post(0, 0, 0.08);
-    for (const [[tx, tz], y, color, droop = 0, blaze = false] of planks) {
-      const len = Math.hypot(tx - x, tz - z);
-      const dx = (tx - x) / len, dz = (tz - z) / len;
-      const ry = Math.atan2(-dz, dx); // plank's long side points at the target
-      b.put('box', color, dx * 0.45, y, dz * 0.45, 0.85, 0.14, 0.03, ry, 0, droop);
-      if (blaze) b.put('box', C.white, dx * 0.7, y, dz * 0.7, 0.12, 0.08, 0.035, ry); // same paint as the trail blazes
-    }
-  };
+  }
+  for (const [[tx, tz], y, color, droop = 0, blaze = false] of planks) {
+    const len = Math.hypot(tx - x, tz - z);
+    const dx = (tx - x) / len, dz = (tz - z) / len;
+    const ry = Math.atan2(-dz, dx); // plank's long side points at the target
+    b.put('box', color, dx * 0.45, y, dz * 0.45, 0.85, 0.14, 0.03, ry, 0, droop);
+    if (blaze) b.put('box', C.white, dx * 0.7, y, dz * 0.7, 0.12, 0.08, 0.035, ry); // same paint as the trail blazes
+  }
+}
+
+function roadToCamp(b) {
   // Forks: the plank that points toward camp carries a white blaze; the others are old or broken.
-  signpost(-1.2, 61.4, [[[-2, 46], 1.5, C.wood, 0, true], [[-20, 65], 1.32, C.darkWood, -0.5], [[4, 77], 1.2, C.darkWood]]);
-  signpost(3.3, 30.8, [[[3, 16], 1.5, C.wood, 0, true], [[22, 33], 1.25, C.charred, 0.9]]);
+  signpost(b, -1.2, 61.4, [[[-2, 46], 1.5, C.wood, 0, true], [[-20, 65], 1.32, C.darkWood, -0.5], [[4, 77], 1.2, C.darkWood]]);
+  signpost(b, 3.3, 30.8, [[[3, 16], 1.5, C.wood, 0, true], [[22, 33], 1.25, C.charred, 0.9]]);
 
   // Long, narrow bare prints crossing the trail, too far apart for a person walking.
   b.frame(8, 85.5, -1.13).follow();

@@ -1,3 +1,5 @@
+import { Footage } from './footage.js';
+
 const SETTINGS_KEY = 'the-camper.settings';
 // Defaults keep the game's original tuning: "High" quality is the old 1.5 pixel-ratio cap.
 const DEFAULT_SETTINGS = { quality: 1.5, brightness: 1, sensitivity: 1, invertY: false };
@@ -67,7 +69,8 @@ export class UI {
     this.trackerKey = '';
     this.cinematic = byId('cinematic');
     this.fade = byId('fade');
-    this.views = Object.fromEntries(['title', 'pause', 'settings', 'credits', 'journal'].map((name) => [name, byId(`view-${name}`)]));
+    this.views = Object.fromEntries(['title', 'pause', 'settings', 'credits', 'journal', 'phone', 'footage'].map((name) => [name, byId(`view-${name}`)]));
+    this.footage = new Footage(byId('footage-canvas'), byId('footage-meta'), byId('footage-next'));
     this.form = this.views.settings;
 
     this.handlers = {};
@@ -90,12 +93,13 @@ export class UI {
       const action = button.dataset.action;
       if (action === 'settings' || action === 'credits' || action === 'journal') this.show(action);
       else if (action === 'back') this.show(this.mode);
+      else if (action === 'footageNext') this.footage.next();
       else this.handlers[action]?.();
     }, { signal });
     this.form.addEventListener('input', () => this.readSettings(), { signal });
     this.form.addEventListener('submit', (e) => e.preventDefault(), { signal });
     document.addEventListener('keydown', (e) => {
-      if (e.code === 'Escape' && !this.menu.hidden && (this.view === 'settings' || this.view === 'credits' || this.view === 'journal')) this.show(this.mode);
+      if (e.code === 'Escape' && !this.menu.hidden && ['settings', 'credits', 'journal', 'phone', 'footage'].includes(this.view)) this.show(this.mode);
     }, { signal });
   }
 
@@ -129,9 +133,11 @@ export class UI {
     this.loadingTimer = setTimeout(() => { this.loading.hidden = true; }, 900); // after the CSS fade
   }
 
-  /** title | pause | settings | credits | journal */
+  /** title | pause | settings | credits | journal | phone | footage */
   show(view) {
     if (view === 'journal') this.renderJournal(this.handlers.journal());
+    if (view === 'footage') this.footage.start();
+    else this.footage.stop();
     if (view === 'title' || view === 'pause') {
       this.mode = view;
       this.subtitle.textContent = SUBTITLES[view];
@@ -149,6 +155,7 @@ export class UI {
   }
 
   hideMenu() {
+    this.footage.stop();
     this.menu.classList.add('is-leaving');
     this.hud.hidden = false;
     clearTimeout(this.menuTimer);
@@ -304,6 +311,7 @@ export class UI {
 
   dispose() {
     this.abort.abort();
+    this.footage.stop();
     clearTimeout(this.loadingTimer);
     clearTimeout(this.menuTimer);
     clearTimeout(this.captionTimer);

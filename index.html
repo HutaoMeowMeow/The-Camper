@@ -133,6 +133,30 @@
             <p class="note"><kbd>J</kbd> returns to the game</p>
           </section>
 
+          <section id="view-phone" class="menu-view phone-view" aria-label="Sam's phone" hidden>
+            <div class="phone" aria-live="polite">
+              <p class="phone-status"><span>No service</span><span>2%</span></p>
+              <p class="phone-time">1:07</p>
+              <p class="phone-date">Sunday</p>
+              <div class="phone-alert">
+                <p class="phone-alert-label">Missed call · now</p>
+                <p class="phone-alert-name">Sam</p>
+                <p class="phone-alert-detail">Sam's phone. Calling itself.</p>
+              </div>
+            </div>
+            <button type="button" data-action="resume">Put it down</button>
+            <p class="note"><kbd>E</kbd> returns to the game</p>
+          </section>
+
+          <section id="view-footage" class="menu-view footage-view" aria-label="Eli's camera" hidden>
+            <h2 class="view-label">Eli's camera</h2>
+            <canvas id="footage-canvas" class="footage-canvas" width="480" height="270" aria-describedby="footage-meta"></canvas>
+            <p id="footage-meta" class="footage-meta"></p>
+            <button type="button" id="footage-next" data-action="footageNext">Next clip</button>
+            <button type="button" data-action="resume">Close</button>
+            <p class="note"><kbd>E</kbd> returns to the game</p>
+          </section>
+
           <section id="view-credits" class="menu-view credits" hidden>
             <h2 class="view-label">Credits</h2>
             <dl>
