@@ -282,6 +282,11 @@ export class UI {
     this.hud.hidden = on;
   }
 
+  /** Capture jumpscare: a hard white-to-red flash that settles into a red vignette. Cut, not faded. */
+  setScare(on) {
+    this.fade.classList.toggle("scare", on);
+  }
+
   /** Black overlay between cuts, 0 (clear) to 1 (black). */
   setFade(opacity) {
     this.fade.style.opacity = String(opacity);

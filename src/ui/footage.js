@@ -17,6 +17,14 @@ const CLIPS = [
   { at: [0, 51, 18], len: 7, hold: true, text: 'The camera is lifted higher than anyone could hold it, carried, and set down facing north.', draw: carried },
 ];
 
+/** Tom Avery's tape, 1994: how it lures. Same camcorder look as Eli's camera; the voices are the captions (no audio). */
+export const TAPE = [
+  { at: [21, 4, 10], len: 5, text: 'Four of them at this fire: Lena, Chris, Kate and Tom, who holds the camera. Someone is laughing.', draw: (c, t) => camp(c, t, { seated: 3 }) },
+  { at: [21, 9, 40], len: 5, text: 'A woman’s voice, out in the trees: "Lena! Over here!" Lena turns toward it. She is already sitting beside Tom.', draw: (c, t) => camp(c, t, { seated: 3, pale: true }) },
+  { at: [21, 10, 2], len: 5, text: 'Tom, very quiet: "That’s you. That’s your voice." The camera swings to Kate, staring at the dark between the trunks.', draw: (c, t) => camp(c, t, { seated: 2, standing: true, pale: true }) },
+  { at: [21, 10, 31], len: 7, hold: true, text: 'Kate, almost silent: "Is that my voice?" Out in the trees, something tall is standing very still. The tape runs on, and the camp has gone quiet.', draw: carried },
+];
+
 export class Footage {
   constructor(canvas, meta, next) {
     Object.assign(this, { canvas, meta, nextButton: next }); // not `next`: that would hide the next() method
@@ -39,6 +47,18 @@ export class Footage {
     this.raf = 0;
     this.index = 0;
     this.finished = false;
+    this.load('eli');
+  }
+
+  /** Which reel the viewer plays: Eli's camera (default) or Tom's tape. */
+  load(kind) {
+    const tape = kind === 'tape';
+    this.clips = tape ? TAPE : CLIPS;
+    this.label = tape ? 'TAPE  1994' : 'CAM  ELI';
+    const heading = tape ? "Tom's tape" : "Eli's camera";
+    const view = this.canvas.closest('section');
+    view.setAttribute('aria-label', heading);
+    view.querySelector('h2').textContent = heading;
   }
 
   /** From the first clip. `finished` stays false until the last clip has been reached. */
@@ -55,15 +75,15 @@ export class Footage {
   }
 
   next() {
-    if (this.index < CLIPS.length - 1) this.show(this.index + 1);
+    if (this.index < this.clips.length - 1) this.show(this.index + 1);
   }
 
   show(index) {
     this.index = index;
     this.began = performance.now();
-    const last = index === CLIPS.length - 1;
+    const last = index === this.clips.length - 1;
     if (last) this.finished = true;
-    this.meta.textContent = `Clip ${index + 1} of ${CLIPS.length}. ${CLIPS[index].text}`;
+    this.meta.textContent = `Clip ${index + 1} of ${this.clips.length}. ${this.clips[index].text}`;
     const hadFocus = document.activeElement === this.nextButton;
     this.nextButton.disabled = last;
     if (last && hadFocus) this.nextButton.nextElementSibling?.focus(); // Close, so the keyboard isn't left on a dead button
@@ -71,7 +91,7 @@ export class Footage {
 
   draw(now) {
     this.raf = requestAnimationFrame(this.frame);
-    const clip = CLIPS[this.index];
+    const clip = this.clips[this.index];
     const elapsed = (now - this.began) / 1000;
     const t = clip.hold ? Math.min(elapsed, clip.len) : elapsed % clip.len;
     const c = this.ctx;
@@ -94,7 +114,7 @@ export class Footage {
     c.font = '13px ui-monospace, Consolas, monospace';
     c.fillStyle = '#cfe8cf';
     c.fillText(stamp(clip.at, elapsed), 14, H - 14);
-    c.fillText('CAM  ELI', W - 82, H - 14);
+    c.fillText(this.label, W - 82, H - 14);
     c.fillText('REC', 32, 25);
     if (Math.floor(now / 600) % 2) {
       c.fillStyle = '#ff3b2a';

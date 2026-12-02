@@ -15,6 +15,8 @@ const HEADROOM = 0.1; // camera stays this far below the underside, clear of the
  */
 export const HIDING_SPOTS = [
   { id: 'boat', x: -31, z: -12, ry: 0.6, r: 2.8, enter: 'Hide under the boat', leave: 'Crawl out', eye: [0, -0.9], ceiling: 0.3, look: 0, turn: 0.9 },
+  // The collapsed tent at the old camp: only offered during the chapter four hunt (`off` is cleared by ChapterFour).
+  { id: 'tent', x: -58.5, z: 60.5, ry: 2.4, r: 3, enter: 'Crawl under the fallen tent', leave: 'Crawl out', eye: [0, 0], ceiling: 0.3, look: 0, turn: 0.9, off: true },
 ];
 
 const smooth = (a, b, v) => THREE.MathUtils.smoothstep(v, a, b);
@@ -66,6 +68,7 @@ export class Hiding {
     if (this.phase === 'hidden') return this.spot.leave;
     if (this.phase) return '';
     for (const s of this.spots) {
+      if (s.off) continue;
       const dx = s.x - eye.x;
       const dz = s.z - eye.z;
       const d = Math.hypot(dx, dz);

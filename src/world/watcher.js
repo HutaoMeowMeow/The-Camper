@@ -48,6 +48,7 @@ export class Watcher extends THREE.Group {
     this.current = null;
     this.mixer = null;
     this.near = [];
+    this.speedScale = 1; // chapters may slow the whole gait set (chapter four: the first hunt is winnable)
     this.gatherIn = 0;
     this.side = 1;
     this.anchor = new THREE.Vector3();
@@ -115,7 +116,8 @@ export class Watcher extends THREE.Group {
 
   update(dt) {
     if (!this.visible) return;
-    const speed = SPEEDS[BEHAVIOURS[this.state]];
+    const base = SPEEDS[BEHAVIOURS[this.state]];
+    const speed = base && base * this.speedScale;
     const p = this.position;
     const dx = this.goal.x - p.x;
     const dz = this.goal.z - p.z;
@@ -142,7 +144,7 @@ export class Watcher extends THREE.Group {
           p.z += (dz / d) * step;
         }
         p.y = this.ground(p.x, p.z);
-        if (this.current) this.current.timeScale = k;
+        if (this.current) this.current.timeScale = k * this.speedScale;
       }
     }
     this.snap = false;

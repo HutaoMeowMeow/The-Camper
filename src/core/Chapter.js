@@ -3,6 +3,7 @@ import { ObjectiveManager, ACTIVE } from './objectives.js';
 import { OBJECTIVES, POINTS } from './chapterOne.js';
 import { C2_OBJECTIVES, C2_POINTS, ChapterTwo } from './chapterTwo.js';
 import { C3_OBJECTIVES, C3_POINTS, C3_EVENTS, ChapterThree } from './chapterThree.js';
+import { C4_OBJECTIVES, C4_POINTS, C4_EVENTS, ChapterFour } from './chapterFour.js';
 import { segmentCrossesBox } from '../world/collision.js';
 import { AIM_HEIGHT } from '../world/watcher.js';
 
@@ -27,15 +28,16 @@ export class Chapter {
     this.ui = ui;
     this.hiding = hiding;
     this.ground = groundHeight;
-    this.objectives = new ObjectiveManager([...OBJECTIVES, ...C2_OBJECTIVES, ...C3_OBJECTIVES]);
+    this.objectives = new ObjectiveManager([...OBJECTIVES, ...C2_OBJECTIVES, ...C3_OBJECTIVES, ...C4_OBJECTIVES]);
     // Chapter two's first: where both have something at the same spot (phone, camera), the live one wins the prompt.
-    this.points = [...C3_POINTS, ...C2_POINTS, ...POINTS].map((p) => ({ ...p, height: groundHeight(p.x, p.z) + (p.y ?? 0), blockers: p.kind === 'examine' ? blockersFor(p, colliders) : null }));
+    this.points = [...C4_POINTS, ...C3_POINTS, ...C2_POINTS, ...POINTS].map((p) => ({ ...p, height: groundHeight(p.x, p.z) + (p.y ?? 0), blockers: p.kind === 'examine' ? blockersFor(p, colliders) : null }));
     this.byId = new Map(this.points.map((p) => [p.id, p]));
 
     this.figure = figure;
     scene.add(this.figure);
     this.two = new ChapterTwo({ scene, ground: groundHeight, colliders, forest, ui, figure, hiding, objectives: this.objectives, mark: (flag) => this.mark(flag) });
     this.three = new ChapterThree({ scene, ground: groundHeight, colliders, ui, objectives: this.objectives, mark: (flag) => this.mark(flag), points: this.byId });
+    this.four = new ChapterFour({ scene, ground: groundHeight, colliders, forest, ui, figure, hiding, objectives: this.objectives, mark: (flag) => this.mark(flag) });
     this.openView = () => {}; // Game sets this: pauses and shows a menu view (phone, footage)
 
     this.forward = new THREE.Vector3();
@@ -53,6 +55,7 @@ export class Chapter {
     this.promptText = '';
     this.two.reset();
     this.three.reset();
+    this.four.reset();
     this.hiding.reset();
     this.ui.resetHud();
   }
@@ -75,7 +78,7 @@ export class Chapter {
       else if (objective.event === 'watcher') this.showWatcher();
       else {
         if (objective.event === 'encounter') this.watching = false; // chapter two's AI takes the figure from here
-        (C3_EVENTS.has(objective.event) ? this.three : this.two).event(objective.event);
+        (C4_EVENTS.has(objective.event) ? this.four : C3_EVENTS.has(objective.event) ? this.three : this.two).event(objective.event);
       }
     }
     this.ui.setTracker(this.objectives.current());
@@ -122,6 +125,7 @@ export class Chapter {
     if (this.hiding.hidden && this.objectives.state('c2.hide') === ACTIVE) this.mark('hide.boat');
     this.two.update(dt, eye, this.forward);
     this.three.update(dt, eye);
+    this.four.update(dt, eye, this.forward);
     this.updateEvents(dt, eye);
   }
 
@@ -132,6 +136,7 @@ export class Chapter {
     if (p.view) {
       this.viewing = p;
       if (p.view === 'document') this.ui.setDocument({ title: p.title, lines: p.doc });
+      if (p.view === 'footage') this.ui.footage.load(p.tape ? 'tape' : 'eli');
       this.openView(p.view);
       return;
     }

@@ -133,6 +133,8 @@ canvas { position: fixed; inset: 0; display: block; }
 
 /* Opening cinematic: black dips between cuts, letterbox bars, skip hint. */
 .fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; }
+.fade.scare { background: radial-gradient(ellipse at center, rgba(120, 0, 0, 0) 30%, rgba(110, 0, 0, 0.85) 100%); animation: scare-flash 0.35s ease-out forwards; }
+@keyframes scare-flash { 0% { background: #fff; opacity: 1; } 100% { opacity: 1; } }
 .cinematic { position: fixed; inset: 0; pointer-events: none; }
 .cinematic::before, .cinematic::after {
   content: '';
@@ -326,7 +328,7 @@ canvas { position: fixed; inset: 0; display: block; }
 .phone-alert-name { margin-top: 0.25rem !important; color: var(--fg); }
 .phone-alert-detail { font-size: 0.8rem; font-style: italic; color: var(--dim); }
 @keyframes phone-glow { 0%, 100% { box-shadow: 0 0 40px rgba(127, 166, 232, 0.12); } 50% { box-shadow: 0 0 22px rgba(127, 166, 232, 0.04); } }
-.footage-canvas { width: min(560px, 80vw); aspect-ratio: 16 / 9; height: auto; border: 1px solid var(--faint); background: #000; image-rendering: pixelated; }
+.footage-canvas { position: static; width: min(560px, 80vw); aspect-ratio: 16 / 9; height: auto; border: 1px solid var(--faint); background: #000; image-rendering: pixelated; }
 .footage-meta { min-height: 2.6em; max-width: min(560px, 80vw); margin: 0.6rem 0 0.4rem; font-size: 0.9rem; font-style: italic; line-height: 1.45; color: var(--dim); }
 @media (prefers-reduced-motion: reduce) { .phone { animation: none; } }
 

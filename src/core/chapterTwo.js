@@ -16,7 +16,7 @@ export const C2_POINTS = [
   { id: 'loop.fork', kind: 'spot', when: 'c2.road', x: -1.2, z: 61.4, y: 1.6, r: 6, title: 'A new plank', text: 'A new plank at the fork, the paint still wet. It points west.' },
   { id: 'loop.west', kind: 'zone', when: 'c2.return', x: -38, z: 61, r: 6, text: 'The new plank pointed this way. The trail bends further than you remember.' },
   { id: 'loop.lake', kind: 'zone', when: 'c2.return', x: -76, z: -10, r: 8, text: 'Water through the trees. The lake. You were walking away from it.' },
-  { id: 'loop.sign', kind: 'examine', when: 'c2.return', x: -71, z: -21, y: 1.4, r: 3, label: 'the signpost', title: 'The signpost by the lake', text: 'The burnt signpost from the road trail. Same plank, same scorch.' },
+  { id: 'loop.sign', kind: 'examine', when: 'c2.return', x: -65.3, z: -25.9, y: 1.4, r: 3, label: 'the signpost', title: 'The signpost by the lake', text: 'The burnt signpost from the road trail. Same plank, same scorch.' },
 ];
 
 export const C2_OBJECTIVES = [
@@ -44,7 +44,7 @@ const IDLE_LEAVE = 6; // s given up after the player hid: it goes
 // Leaving: gone once out of sight and far, or out of sight a while; by max it fades even if watched (40 m+ out, deep in the fog).
 const LEAVE = { far: 22, slow: 20, max: 30 };
 const FOG = { loop: 1.6, encounter: 1.2, rate: 0.5 }; // multipliers of the forest's own density; 1/s
-const SIGN = [-71, -21]; // the duplicate of the burnt signpost at (3.3, 30.8), planks pointing the same ways
+const SIGN = [-65.3, -25.9]; // beside the lake trail's end, clear of the trees (it was at -71,-21, buried in unreserved forest 8 m off the trail); the duplicate of the burnt signpost at (3.3, 30.8), planks pointing the same ways
 
 /** Owns Chapter Two's triggers and set dressing; WatcherAI owns perception, Hiding owns hiding, ObjectiveManager owns progress. */
 export class ChapterTwo {

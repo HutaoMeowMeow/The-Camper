@@ -119,7 +119,7 @@ export const C3_OBJECTIVES = [
   { id: 'c3.power', requires: ['c3.radio'], title: 'Restore power', hint: 'The generator outside and the main breaker inside', steps: [{ text: 'Start the generator', flags: ['c3.gen'] }, { text: 'Throw the main breaker', flags: ['c3.breaker'] }] },
   { id: 'c3.use', requires: ['c3.power'], event: 'power', title: 'Call for help', hint: 'The radio', steps: [{ text: 'Switch it on', flags: ['c3.tune'] }] },
   { id: 'c3.listen', requires: ['c3.use'], event: 'transmission', title: 'Listen', hint: 'Someone is on the channel', steps: [{ text: 'Hear it out', flags: ['c3.heard'] }] },
-  // The chapter's last beat. Chapter four is not started.
+  // The chapter's last beat. Chapter four (chapterFour.js) picks up from c3.knock.
   { id: 'c3.knock', requires: ['c3.listen'], title: 'Who knocked?', hint: 'Step out onto the porch', steps: [{ text: 'Look outside', flags: ['c3.out'] }] },
 ];
 
