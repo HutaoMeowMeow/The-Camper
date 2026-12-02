@@ -156,3 +156,20 @@ test('reset leaves nothing behind: AI idle, dressing hidden, fog back to the for
   assert.equal(two.phase, null);
   assert.equal(two.ai.state, 'IDLE');
 });
+
+test('stared at from outside its view cone, it turns round and notices', () => {
+  const { camera, two } = setup();
+  const eye = camera.position;
+  eye.set(-73, ground(-73, -16) + 1.65, -16);
+  const forward = new THREE.Vector3(-0.6, 0, 0.8);
+  two.event('encounter');
+  for (let i = 0; two.phase !== 'staged' && i < 150; i++) two.update(DT, eye, forward);
+  assert.equal(two.phase, 'staged');
+  // Move to where the staged figure faces away from them, then stare.
+  eye.set(eye.x + 12, ground(eye.x + 12, eye.z - 12) + 1.65, eye.z - 12);
+  for (let i = 0; i < 6 / DT; i++) {
+    forward.set(two.figure.position.x - eye.x, 0, two.figure.position.z - eye.z).normalize();
+    two.update(DT, eye, forward);
+  }
+  assert.ok(two.ai.awareness > 0 || two.ai.state !== 'IDLE', `still ${two.ai.state}`);
+});

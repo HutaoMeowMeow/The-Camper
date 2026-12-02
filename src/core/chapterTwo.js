@@ -32,8 +32,8 @@ export const C2_OBJECTIVES = [
   },
   { id: 'c2.hide', requires: ['c2.return'], event: 'encounter', title: 'Find somewhere to hide', hint: 'The upturned boat on the north shore', steps: [{ text: 'Get under the boat', flags: ['hide.boat'] }] },
   { id: 'c2.survive', requires: ['c2.hide'], title: 'Survive the encounter', hint: 'Stay under the boat until it is gone', steps: [{ text: 'Wait it out', flags: ['watcher.gone'] }] },
-  // Chapter three hooks in here: nothing marks c3.lake yet.
-  { id: 'c2.lake', requires: ['c2.survive'], event: 'end', title: 'Continue investigating the lake area', hint: 'Search the shore around the dock', steps: [{ text: 'The lake shore', flags: ['c3.lake'] }] },
+  // Chapter three hooks in here: its c3.lake zone, on the old ranger trail, completes this and starts c3.reach.
+  { id: 'c2.lake', requires: ['c2.survive'], event: 'end', title: 'Continue investigating the lake area', hint: 'The old ranger trail leads northwest from the lake', steps: [{ text: 'The lake shore', flags: ['c3.lake'] }] },
 ];
 
 // Dry, clear ground round the lake (probed: above the water line, nothing within 1 m). Where it is first seen and where it leaves.
@@ -77,7 +77,7 @@ export class ChapterTwo {
     disc.setAttribute('color', new THREE.BufferAttribute(shade, 3));
     this.glow = new THREE.Mesh(disc, new THREE.MeshBasicMaterial({ color: 0x9fc8ff, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
     this.glow.rotation.x = -Math.PI / 2;
-    this.glow.position.set(-6, ground(-6, -17) + 0.06, -17);
+    this.glow.position.set(-6, ground(-6, -17) + 0.12, -17);
     scene.add(this.glow);
 
     this.to = new THREE.Vector3();
@@ -173,6 +173,8 @@ export class ChapterTwo {
     if (before === 'IDLE' && ai.state === 'WATCHING') this.figure.play('Turn'); // it has noticed something
     this.idle = ai.state === 'IDLE' ? this.idle + dt : 0;
     const f = this.figure.position;
+    // Stared at from outside its view cone (the player moved after it was placed): it turns to face them, so it can notice.
+    if (ai.state === 'IDLE' && ai.watched && !ai.inFov) this.figure.lookAt(eye.x, f.y, eye.z);
     if (this.active('c2.hide') && !this.hiding.hidden && this.idle > IDLE_RESTAGE && !this.inView(f.x, f.y + AIM_HEIGHT, f.z, eye, forward, STAGE.unseen)) {
       this.phase = 'wait'; // lost them in the open: set it up again
     } else if (this.active('c2.survive') && this.idle > IDLE_LEAVE) {

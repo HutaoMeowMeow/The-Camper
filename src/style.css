@@ -345,3 +345,8 @@ canvas { position: fixed; inset: 0; display: block; }
 @media (prefers-reduced-motion: reduce) {
   .menu .game-title, .menu, .tracker.is-fresh { animation: none; }
 }
+
+/* Chapter Three: a found page, opened over the pause menu. */
+.document-view .note kbd { font: inherit; color: var(--fg); border: 1px solid var(--faint); padding: 0.15em 0.45em; margin-right: 0.4em; }
+.document-page { width: min(560px, 86vw); max-height: 52vh; overflow-y: auto; margin-bottom: 1rem; padding: 1rem 1.2rem; border: 1px solid var(--faint); background: rgba(216, 196, 150, 0.07); font-family: ui-monospace, Consolas, monospace; font-size: 0.85rem; line-height: 1.55; color: var(--fg); text-align: left; }
+.document-page p { margin: 0 0 0.6rem; }

@@ -192,7 +192,7 @@ export class Game {
       else if (this.ui.mode === 'pause') this.ui.show('journal');
       return;
     }
-    if (this.state === 'paused' && e.code === 'KeyE' && !e.repeat && (this.ui.view === 'phone' || this.ui.view === 'footage')) {
+    if (this.state === 'paused' && e.code === 'KeyE' && !e.repeat && ['phone', 'footage', 'document'].includes(this.ui.view)) {
       this.requestPointerLock(); // E puts the phone or camera down, straight back into the game
       return;
     }

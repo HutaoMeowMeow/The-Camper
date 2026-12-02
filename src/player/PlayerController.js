@@ -7,6 +7,7 @@ const EYE_HEIGHT = 1.65;
 const CROUCH_EYE_HEIGHT = 1.0;
 const RADIUS = 0.3;
 const GRAVITY = 9.81;
+const JUMP_SPEED = 3.5; // about 0.6 m: over a log, not onto a roof
 // Walking downhill or off a porch step keeps the player glued to the ground instead of hopping.
 const STEP_DOWN = 0.3;
 const LOOK_SENSITIVITY = 0.0022;
@@ -32,6 +33,7 @@ export class PlayerController {
     this.bobAmount = 0;
     this.time = 0;
     this.onGround = true;
+    this.jumpQueued = false;
     this.enabled = false;
     this.keys = new Set();
     this.sensitivity = 1; // settings multiplier on LOOK_SENSITIVITY
@@ -41,7 +43,11 @@ export class PlayerController {
     camera.rotation.order = 'YXZ';
 
     const signal = (this.abort = new AbortController()).signal;
-    document.addEventListener('keydown', (e) => this.keys.add(e.code), { signal });
+    document.addEventListener('keydown', (e) => {
+      this.keys.add(e.code);
+      // One press, one jump: held Space and a Space that skipped the cinematic or closed a menu can't count.
+      if (e.code === 'Space' && this.enabled && !e.repeat) this.jumpQueued = true;
+    }, { signal });
     document.addEventListener('keyup', (e) => this.keys.delete(e.code), { signal });
     window.addEventListener('blur', () => this.keys.clear(), { signal });
     document.addEventListener('mousemove', (e) => this.onMouseMove(e), { signal });
@@ -51,6 +57,7 @@ export class PlayerController {
 
   setEnabled(enabled) {
     this.enabled = enabled;
+    this.jumpQueued = false;
     this.keys.clear(); // avoid keys "stuck" down across pause/resume
   }
 
@@ -61,6 +68,7 @@ export class PlayerController {
     this.pitch = this.crouch = this.bobPhase = this.bobAmount = this.time = 0;
     this.yaw = yaw;
     this.onGround = true;
+    this.jumpQueued = false;
     this.camera.fov = this.baseFov;
     this.camera.updateProjectionMatrix();
     this.syncCamera(0, 0);
@@ -97,6 +105,8 @@ export class PlayerController {
     const accel = wishLength > 0 ? 10 : 8;
     this.velocity.x = damp(this.velocity.x, wishX, accel, dt);
     this.velocity.z = damp(this.velocity.z, wishZ, accel, dt);
+    if (this.jumpQueued && this.onGround) this.velocity.y = JUMP_SPEED;
+    this.jumpQueued = false;
     this.velocity.y -= GRAVITY * dt;
 
     const prevX = this.position.x;
@@ -108,7 +118,7 @@ export class PlayerController {
     resolveCollisions(this.position, RADIUS, this.colliders);
 
     const ground = this.groundHeight(this.position.x, this.position.z);
-    this.onGround = this.position.y <= ground || (this.onGround && this.position.y - ground < STEP_DOWN);
+    this.onGround = this.position.y <= ground || (this.onGround && this.velocity.y <= 0 && this.position.y - ground < STEP_DOWN);
     if (this.onGround) {
       this.position.y = ground;
       this.velocity.y = 0;

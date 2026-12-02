@@ -49,6 +49,7 @@ export class UI {
     this.loadingStatus = byId('loading-status');
     this.loadingPercent = byId('loading-percent');
     this.menu = byId('menu');
+    this.title = byId('menu-title');
     this.subtitle = byId('menu-subtitle');
     this.hint = byId('menu-hint');
     this.hud = byId('hud');
@@ -69,7 +70,9 @@ export class UI {
     this.trackerKey = '';
     this.cinematic = byId('cinematic');
     this.fade = byId('fade');
-    this.views = Object.fromEntries(['title', 'pause', 'settings', 'credits', 'journal', 'phone', 'footage'].map((name) => [name, byId(`view-${name}`)]));
+    this.views = Object.fromEntries(['title', 'pause', 'settings', 'credits', 'journal', 'phone', 'footage', 'document'].map((name) => [name, byId(`view-${name}`)]));
+    this.docTitle = byId('document-title');
+    this.docBody = byId('document-body');
     this.footage = new Footage(byId('footage-canvas'), byId('footage-meta'), byId('footage-next'));
     this.form = this.views.settings;
 
@@ -99,7 +102,7 @@ export class UI {
     this.form.addEventListener('input', () => this.readSettings(), { signal });
     this.form.addEventListener('submit', (e) => e.preventDefault(), { signal });
     document.addEventListener('keydown', (e) => {
-      if (e.code === 'Escape' && !this.menu.hidden && ['settings', 'credits', 'journal', 'phone', 'footage'].includes(this.view)) this.show(this.mode);
+      if (e.code === 'Escape' && !this.menu.hidden && ['settings', 'credits', 'journal', 'phone', 'footage', 'document'].includes(this.view)) this.show(this.mode);
     }, { signal });
   }
 
@@ -133,7 +136,13 @@ export class UI {
     this.loadingTimer = setTimeout(() => { this.loading.hidden = true; }, 900); // after the CSS fade
   }
 
-  /** title | pause | settings | credits | journal | phone | footage */
+  /** A found page, shown by the 'document' view: a title and its lines. */
+  setDocument({ title, lines }) {
+    this.docTitle.textContent = title;
+    this.docBody.replaceChildren(...lines.map((line) => Object.assign(document.createElement('p'), { textContent: line })));
+  }
+
+  /** title | pause | settings | credits | journal | phone | footage | document */
   show(view) {
     if (view === 'journal') this.renderJournal(this.handlers.journal());
     if (view === 'footage') this.footage.start();
@@ -144,7 +153,9 @@ export class UI {
       this.menu.classList.toggle('is-paused', view === 'pause');
     }
     this.view = view;
-    this.subtitle.hidden = view === 'settings' || view === 'journal'; // room for the form on 720p screens
+    // A page, the camera or the phone fills the panel on its own: no game title over it. Settings and journal also drop the subtitle for room on 720p.
+    this.title.hidden = view === 'document' || view === 'footage' || view === 'phone';
+    this.subtitle.hidden = this.title.hidden || view === 'settings' || view === 'journal';
     for (const [name, el] of Object.entries(this.views)) el.hidden = name !== view;
     clearTimeout(this.menuTimer);
     this.menu.classList.remove('is-leaving');
@@ -280,7 +291,7 @@ export class UI {
     this.loading.classList.add('is-done');
     for (const el of Object.values(this.views)) el.hidden = true;
     this.subtitle.textContent = message;
-    this.subtitle.hidden = false;
+    this.title.hidden = this.subtitle.hidden = false;
     this.menu.classList.remove('is-leaving');
     this.menu.hidden = false;
     this.hud.hidden = true;

@@ -16,7 +16,8 @@ export const MODEL_URLS = {
   grass: null,
   tent: `${BASE}models/camping_tent.glb`, // used by one camp tent only (props.js camp())
   cabin: null,
-  rangerStation: null,
+  rangerStation: `${BASE}models/ranger_station.glb`, // hollow shell with door and window openings; colliders stay procedural
+  rangerProps: `${BASE}models/ranger_props.glb`, // station interior pieces, placed by name (props.js stationInterior)
   watchtower: null,
   car: null,
   // Camping pack (props.js Builder.place): cloned whole, or one named piece (firewood, supplies).

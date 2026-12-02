@@ -19,7 +19,7 @@ const CLIPS = [
 
 export class Footage {
   constructor(canvas, meta, next) {
-    Object.assign(this, { canvas, meta, next });
+    Object.assign(this, { canvas, meta, nextButton: next }); // not `next`: that would hide the next() method
     this.ctx = canvas.getContext('2d');
     canvas.width = W;
     canvas.height = H;
@@ -64,9 +64,9 @@ export class Footage {
     const last = index === CLIPS.length - 1;
     if (last) this.finished = true;
     this.meta.textContent = `Clip ${index + 1} of ${CLIPS.length}. ${CLIPS[index].text}`;
-    const hadFocus = document.activeElement === this.next;
-    this.next.disabled = last;
-    if (last && hadFocus) this.next.nextElementSibling?.focus(); // Close, so the keyboard isn't left on a dead button
+    const hadFocus = document.activeElement === this.nextButton;
+    this.nextButton.disabled = last;
+    if (last && hadFocus) this.nextButton.nextElementSibling?.focus(); // Close, so the keyboard isn't left on a dead button
   }
 
   draw(now) {

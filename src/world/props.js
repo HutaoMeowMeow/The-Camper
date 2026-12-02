@@ -426,12 +426,18 @@ function cabin(b) {
 function rangerStation(b) {
   const s = SITES.ranger;
   b.frame(s.x, s.z, PI / 4);
-  const W = 5, D = 4, H = 2.8, F = 0.35;
+  const W = 5, D = 4, H = 2.8, F = 0.35, T = 0.22;
   b.model('rangerStation', () => {
     b.put('box', C.concrete, 0, F / 2, 0, W + 0.3, F, D + 0.3);
-    b.put('box', C.station, 0, F + H / 2, 0, W, H, D);
+    // Hollow shell round a door gap (x 0.325..1.275). The door itself is Chapter Three's, so it can open.
+    b.put('box', C.station, 0, F + H / 2, -D / 2 + T / 2, W, H, T);
+    for (const x of [-1, 1]) b.put('box', C.station, x * (W / 2 - T / 2), F + H / 2, 0, T, H, D);
+    b.put('box', C.station, -1.0875, F + H / 2, D / 2 - T / 2, 2.825, H, T);
+    b.put('box', C.station, 1.8875, F + H / 2, D / 2 - T / 2, 1.225, H, T);
+    b.put('box', C.station, 0.8, F + 2.4, D / 2 - T / 2, 0.95, 0.8, T);
+    b.put('box', 0x3a3128, 0, F + 0.02, 0, W - 0.4, 0.04, D - 0.4);
+    b.put('box', 0x46463f, 0, F + H - 0.05, 0, W - 0.2, 0.1, D - 0.2);
     b.put('box', 0x2b2f2a, 0, F + H + 0.25, 0, W + 0.8, 0.12, D + 1.2, 0, 0.12);
-    b.put('box', 0x24301f, 0.8, F + 1, D / 2 + 0.03, 0.95, 2, 0.05);
     b.put('glowBox', 0x5a4628, -1.3, F + 1.5, D / 2 + 0.03, 1.1, 0.75, 0.03); // a light left on inside
     b.put('box', C.black, W / 2 + 0.03, F + 1.5, 0, 0.03, 0.75, 1.2);
     b.put('box', 0x4a3420, 0, F + H - 0.2, D / 2 + 0.06, 2.4, 0.38, 0.05);
@@ -456,12 +462,79 @@ function rangerStation(b) {
     b.put('box', C.red, 0.4, 1.3, 0.05, 0.04, 0.42, 0.01, 0, 0, -0.7);
     b.box(0, 0, 1.8, 0.2);
   });
-  b.box(0, 0, W + 0.3, D + 0.3);
+  b.box(0, -D / 2 + T / 2, W, T);
+  for (const x of [-1, 1]) b.box(x * (W / 2 - T / 2), 0, T, D);
+  b.box(-1.0875, D / 2 - T / 2, 2.825, T);
+  b.box(1.8875, D / 2 - T / 2, 1.225, T);
   b.post(-W / 2 + 0.4, -D / 2 - 0.4, 0.12);
   b.box(W / 2 + 1.1, -0.6, 1.6, 1.6);
+  b.platform(0, 0, W, D, F);
   b.platform(0, D / 2 + 0.8, W, 1.6, F);
+  stationInterior(b, F, D);
   b.light('porch', 0.8, F + 2.1, D / 2 + 0.7, 0xffd49a, 6, 16);
   b.reserve(0, 0.5, 6.5);
+}
+
+/** The ranger station's single room: archive shelves, photo wall, desks, the radio, breaker panel and generator. Chapter Three runs it. */
+function stationInterior(b, F, D) {
+  const folders = [0x8a7a55, 0x6a3a2a, 0x4a5a45, 0x9a8f78, 0x5a4a38];
+  // Back wall, left to right: shelves, filing cabinet, photograph wall, map.
+  const P = (piece, fallback, lx, ly, lz, o = {}) => b.place('rangerProps', fallback, lx, ly, lz, { piece, ...o });
+  P('shelves', () => {
+    for (const y of [0.05, 0.6, 1.1, 1.6, 2.05]) b.put('box', C.wood, -1.55, F + y, -1.72, 1.6, 0.04, 0.4);
+    for (const x of [-2.33, -0.77]) b.put('box', C.wood, x, F + 1.05, -1.72, 0.04, 2.05, 0.4);
+    for (let i = 0; i < 16; i++) b.put('box', folders[i % 5], -2.25 + (i % 8) * 0.19, F + (i < 8 ? 0.78 : 1.28), -1.72, 0.14, 0.34, 0.28);
+  }, -1.55, F, -1.58);
+  b.box(-1.55, -1.58, 1.6, 0.4);
+  P('cabinet', () => {
+    b.put('box', C.metal, -0.3, F + 0.7, -1.66, 0.8, 1.4, 0.5);
+    for (const y of [0.35, 0.75, 1.15]) b.put('box', C.black, -0.3, F + y, -1.4, 0.7, 0.02, 0.01);
+  }, -0.3, F, -1.53);
+  b.box(-0.3, -1.53, 0.8, 0.5);
+  b.put('box', 0x6b4f33, 1.0, F + 1.5, -1.87, 1.2, 1.0, 0.03);
+  for (let i = 0; i < 8; i++) b.put('box', C.pale, 0.62 + (i % 4) * 0.25, F + 1.72 - Math.floor(i / 4) * 0.35, -1.84, 0.2, 0.15, 0.01, 0, 0, (i % 3 - 1) * 0.06);
+  for (const [x, y, rz] of [[0.75, 1.55, 0.35], [1.05, 1.5, -0.3], [1.25, 1.35, 0.15]]) b.put('box', C.red, x, F + y, -1.83, 0.5, 0.008, 0.005, 0, 0, rz);
+  b.put('box', 0xa89c7a, 2.0, F + 1.5, -1.87, 0.7, 0.55, 0.02);
+  for (const [x, y] of [[1.8, 1.65], [2.15, 1.7], [1.95, 1.45], [2.2, 1.4], [1.75, 1.4]]) for (const rz of [0.8, -0.8]) b.put('box', C.red, x, F + y, -1.85, 0.1, 0.015, 0.005, 0, 0, rz);
+  // Radio desk along the east wall; the breaker panel on the west wall.
+  P('desk_radio', () => b.put('box', C.darkWood, 2.05, F + 0.4, -0.2, 0.7, 0.8, 1.5), 2.0, F, -0.2);
+  P('radio', () => {
+    b.put('box', C.metal, 2.1, F + 0.97, -0.2, 0.4, 0.34, 0.7);
+    for (const z of [-0.45, 0.05]) b.put('cyl', C.black, 1.9, F + 0.97, z, 0.08, 0.04, 0.08, 0, 0, PI / 2);
+    b.put('cyl', C.metal, 2.25, F + 1.5, -0.45, 0.02, 0.8, 0.02);
+  }, 2.05, F + 0.8, -0.2);
+  b.box(2.0, -0.2, 0.6, 1.5);
+  P('breaker', () => {
+    b.put('box', C.metal, -2.33, F + 1.4, -0.5, 0.06, 0.7, 0.5);
+    b.put('box', C.black, -2.29, F + 1.4, -0.5, 0.03, 0.2, 0.06);
+  }, -2.2, F + 1.05, -0.5);
+  // Centre table with the recorder and papers; the desk under the window with the lantern, logbook and a cold mug.
+  P('table', () => b.put('box', C.wood, -0.3, F + 0.4, 0.2, 1.2, 0.8, 0.8), -0.3, F, 0.2);
+  P('recorder', () => b.put('box', C.metal, -0.65, F + 0.86, 0.2, 0.3, 0.12, 0.22), -0.65, F + 0.8, 0.2);
+  b.put('box', C.pale, -0.05, F + 0.83, 0.2, 0.3, 0.04, 0.22);
+  b.box(-0.3, 0.2, 1.2, 0.8);
+  P('desk_window', () => b.put('box', C.darkWood, -1.5, F + 0.4, 1.55, 1.4, 0.8, 0.55), -1.5, F, 1.55, { ry: PI });
+  if (b.place('lantern', () => b.group(LANTERN(true), -1.9, F + 0.8, 1.55), -1.9, F + 0.8, 1.55, { ry: 0.4 })) b.put('glowIco', C.warm, -1.9, F + 0.93, 1.55, 0.075, 0.085, 0.075);
+  b.put('cyl', C.white, -1.15, F + 0.85, 1.5, 0.09, 0.1, 0.09);
+  b.put('box', 0x5a2a1a, -1.5, F + 0.83, 1.55, 0.3, 0.05, 0.22);
+  b.box(-1.5, 1.55, 1.4, 0.55);
+  P('chair', () => {
+    b.put('box', C.wood, -1.5, F + 0.45, 0.75, 0.45, 0.05, 0.45);
+    b.put('box', C.wood, -1.5, F + 0.75, 0.55, 0.45, 0.55, 0.05);
+  }, -1.5, F, 0.68);
+  P('jacket', () => b.put('box', 0x3d4a2e, -1.5, F + 0.78, 0.5, 0.5, 0.6, 0.1), -1.5, F + 0.47, 0.49); // the ranger's jacket, left on the chair
+  b.post(-1.5, 0.75, 0.25);
+  // Pinned notices by the door and on the east wall.
+  b.put('box', C.pale, -0.2, F + 1.5, D / 2 - 0.22 - 0.01, 0.3, 0.4, 0.01);
+  b.put('box', C.pale, 2.37, F + 1.5, 1.3, 0.01, 0.3, 0.25);
+  // Outside: the generator beside the rusted barrels, and scratches high on the door frame.
+  P('generator', () => {
+    b.put('box', 0x4a5a3a, 3.2, 0.3, 1.0, 0.9, 0.8, 0.55);
+    b.put('cyl', C.metal, 3.0, 0.78, 1.0, 0.3, 0.3, 0.3);
+    b.put('cyl', C.black, 3.55, 0.7, 1.15, 0.08, 0.3, 0.08);
+  }, 3.2, 0, 1.0);
+  b.box(3.2, 1.0, 0.95, 0.6);
+  for (let i = 0; i < 4; i++) b.put('box', C.pale, 0.55 + i * 0.12, F + 2.2, D / 2 + 0.01, 0.015, 0.36, 0.005, 0, 0, 0.12);
 }
 
 function watchtower(b) {
