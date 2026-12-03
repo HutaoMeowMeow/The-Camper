@@ -34,6 +34,16 @@ export class InstanceBatcher {
     });
   }
 
+  /** Adds an instance from a finished world matrix (e.g. Builder.place's transform); chunked by its translation. */
+  addMatrix(name, matrix, color = 0xffffff) {
+    const kind = this.kinds.get(name);
+    if (!kind) throw new Error(`Unknown instance kind "${name}"`);
+    const key = `${Math.floor(matrix.elements[12] / kind.chunk)},${Math.floor(matrix.elements[14] / kind.chunk)}`;
+    let list = kind.chunks.get(key);
+    if (!list) kind.chunks.set(key, (list = []));
+    list.push({ matrix: matrix.clone(), color: new THREE.Color(color) });
+  }
+
   flush(scene) {
     for (const kind of this.kinds.values()) {
       for (const list of kind.chunks.values()) {

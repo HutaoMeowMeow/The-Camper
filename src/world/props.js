@@ -133,8 +133,11 @@ export class Builder {
    * Clones a Blender model, or one named piece of it, resting `ly` above the base with its footprint
    * centred on local (lx, lz). Rotation: `tilt` about X, then `roll` about Z, then yaw `ry`.
    * Runs `build` (the procedural stand-in) and returns null when the model did not load.
+   * `inst`: a single-mesh static piece joins the batcher (one InstancedMesh per kind and chunk, tinted by `color`; `basic` makes
+   * the kind an unlit vertex-colour material) instead of being cloned; the returned object is then not in the scene.
+   * Other clones are static (matrixAutoUpdate off) unless `dynamic`.
    */
-  place(id, build, lx, ly, lz, { ry = 0, tilt = 0, roll = 0, piece = null } = {}) {
+  place(id, build, lx, ly, lz, { ry = 0, tilt = 0, roll = 0, piece = null, inst = false, color = 0xffffff, basic = false, dynamic = false } = {}) {
     const model = this.models.get(id);
     const source = piece ? model?.getObjectByName(piece) : model;
     if (!source) {
@@ -148,12 +151,55 @@ export class Builder {
     const [x, z] = this.world(lx, lz);
     const y = (this.f.follow ? heightAt(x, z) : this.f.y) + ly;
     object.position.set(x - (box.min.x + box.max.x) / 2, y - box.min.y, z - (box.min.z + box.max.z) / 2);
+    object.updateMatrixWorld(true);
+    const meshes = [];
+    object.traverse((o) => { if (o.isMesh) meshes.push(o); });
+    if (inst && meshes.length === 1 && !meshes[0].isSkinnedMesh) {
+      const mesh = meshes[0];
+      const kind = `${id}:${piece ?? ''}${basic ? ':basic' : ''}`;
+      if (!this.batcher.kinds.has(kind)) {
+        const material = basic ? new THREE.MeshBasicMaterial({ vertexColors: true, fog: true }) : mesh.material;
+        this.batcher.define(kind, mesh.geometry, material);
+      }
+      this.batcher.addMatrix(kind, mesh.matrixWorld, color);
+      return object;
+    }
+    if (!dynamic) object.traverse((o) => { o.matrixAutoUpdate = false; });
     this.scene.add(object);
     return object;
   }
 }
 
 const face = (x, z, tx, tz) => Math.atan2(tx - x, tz - z);
+
+// kit_landmarks.glb pieces (generate_landmarks.py prints these as CENTRE lines): footprint centre x, z and lowest y in the piece's design frame.
+// They recover each piece's design origin, which lands exactly on the frame origin, so colliders and cloth attach points keep their coordinates.
+const LAND = {
+  Tower: [0.003, 0, -0.05], Tower_Ladder: [0.128, 2.628, 0], Cabin: [0.561, 0.911, -0.04], Dead_Tree: [0.363, -0.545, -0.08],
+  Ritual_Stones: [-0.045, -0.195, -0.12], Ritual_Effigy: [0.001, -0.012, -0.02], Ritual_Ground: [-0.408, -0.123, -0.02],
+  Trail_Board: [0.08, 0.051, -0.1], Fallen_Pine: [-0.53, 0, -0.642],
+};
+/** Places one landmark piece in the current frame; runs `build` (the procedural stand-in) and returns null when the model is missing. */
+function land(b, name, build) {
+  const source = b.models.get('kitLandmarks')?.getObjectByName(`Land_${name}`);
+  if (!source) {
+    build?.();
+    return null;
+  }
+  const [x, z, y] = LAND[name];
+  const object = source.clone();
+  // Not b.place: it centres on the rotated bounds, which shifts lopsided pieces on turned frames off their colliders.
+  const box = new THREE.Box3().setFromObject(object, true);
+  object.position.x -= (box.min.x + box.max.x) / 2 - x;
+  object.position.y -= box.min.y - y;
+  object.position.z -= (box.min.z + box.max.z) / 2 - z;
+  object.position.applyAxisAngle(THREE.Object3D.DEFAULT_UP, b.f.ry).add(new THREE.Vector3(b.f.x, b.f.y, b.f.z));
+  object.rotation.y = b.f.ry;
+  object.updateMatrixWorld(true);
+  object.traverse((o) => { o.matrixAutoUpdate = false; });
+  b.scene.add(object);
+  return object;
+}
 
 // Small reusable part lists (see Builder.group); all face +Z.
 const CHAIR = (color) => [
@@ -181,13 +227,13 @@ export const STICK_FIGURE = (s) => [
 
 function logSeat(b, lx, lz, ry, length = 2.2) {
   b.place('kitWood', () => b.put('cyl', C.wood, lx, 0.22, lz, 0.44, length, 0.44, ry, 0, PI / 2), lx, 0, lz,
-    { ry, piece: length > 2 ? 'Wood_LogSeatLong' : 'Wood_LogSeatShort' });
+    { ry, inst: true, piece: length > 2 ? 'Wood_LogSeatLong' : 'Wood_LogSeatShort' });
   b.box(lx, lz, length, 0.44, ry);
 }
 
 /** Stump from the Blender wood kit (`piece`), or a plain cylinder. */
 function stump(b, lx, lz, d, piece) {
-  b.place('kitWood', () => b.put('cyl', C.wood, lx, 0.25, lz, d, 0.5, d), lx, 0, lz, { piece });
+  b.place('kitWood', () => b.put('cyl', C.wood, lx, 0.25, lz, d, 0.5, d), lx, 0, lz, { piece, inst: true });
 }
 
 // Footprint of public/models/camping_tent.glb (see assets/models/blender/generate_camping_tent.py):
@@ -202,7 +248,7 @@ const TENT_GLB_COLLIDERS = [
 ];
 
 /** `blender` uses the Blender tent model when it loaded; otherwise (and for every other tent) the procedural one. */
-function tent(b, lx, lz, ry, color, { collapsed = false, glowing = false, blender = false, piece = collapsed ? 'Tent_CollapsedBlue' : glowing ? 'Tent_Lit' : 'Tent_Closed' } = {}) {
+function tent(b, lx, lz, ry, color, { collapsed = false, glowing = false, blender = false, piece = collapsed ? 'Tent_Collapsed' : 'Tent_Closed' } = {}) {
   b.within(lx, lz, ry, () => {
     const build = () => {
       if (collapsed) {
@@ -217,7 +263,7 @@ function tent(b, lx, lz, ry, color, { collapsed = false, glowing = false, blende
       for (const [x, z, sx, sz] of TENT_GLB_COLLIDERS) b.box(x, z, sx, sz);
       b.reserve(0, 0, 1.3); // the open door shows the groundsheet; keep grass from growing through it
     } else {
-      if (!blender) b.place('kitTents', build, 0, 0, 0, { piece }); // Blender fabric/poles/seams; `color` is the procedural fallback's
+      if (!blender) b.place('kitTents', build, 0, 0, 0, { piece, inst: true, color, basic: glowing }); // one neutral mesh per shape, tinted by `color`; the lit tent is unlit (glow baked into its vertex colours)
       b.box(0, 0, 2.3, 2.7);
     }
   });
@@ -275,7 +321,7 @@ function camp(b) {
     b.put('cyl', C.ash, 0, 0.01, 0, 1.4, 0.03, 1.4);
     b.put('cyl', C.charred, 0, 0.12, 0, 0.16, 1.0, 0.16, 0.4, 0, PI / 2);
     b.put('cyl', C.charred, 0, 0.15, 0, 0.14, 0.9, 0.14, 2.1, 0, PI / 2);
-  }, 0, 0, 0);
+  }, 0, 0, 0, { inst: true });
   b.put('glowIco', C.ember, 0, 0.06, 0, 0.7, 0.1, 0.7);
   b.post(0, 0, 0.95);
   b.light('campfire', 0, 0.9, 0, 0xff8a3c, 30, 26, 1.6);
@@ -284,10 +330,10 @@ function camp(b) {
   logSeat(b, -2.6, 0.5, PI / 2 - 0.3);
   logSeat(b, 2.5, 1.2, PI / 2 + 0.35, 1.8);
   const chairRy = face(1.6, -1.6, 0, 0);
-  b.place('chair', () => b.group(CHAIR(0x2d4b5e), 1.6, 0, -1.6, chairRy), 1.6, 0, -1.6, { ry: chairRy });
+  b.place('chair', () => b.group(CHAIR(0x2d4b5e), 1.6, 0, -1.6, chairRy), 1.6, 0, -1.6, { ry: chairRy, inst: true });
   b.box(1.6, -1.6, 0.62, 0.56, chairRy);
   // Knocked onto its back.
-  b.place('chair', () => b.group(CHAIR(0x5e2d2d), -1.7, 0.25, 2.4, 2.2, -PI / 2), -1.7, 0, 2.4, { ry: 2.2, tilt: -PI / 2 });
+  b.place('chair', () => b.group(CHAIR(0x5e2d2d), -1.7, 0.25, 2.4, 2.2, -PI / 2), -1.7, 0, 2.4, { ry: 2.2, tilt: -PI / 2, inst: true });
   b.box(-1.7, 2.4, 0.66, 0.9, 2.2);
 
   // Stump with a dead lantern.
@@ -300,7 +346,7 @@ function camp(b) {
   for (const [piece, x, z, ry] of [
     ['Supplies_Stove', -0.95, -1.8, 0.3], ['Supplies_CookPot', -0.55, -1.95, 1.1], ['Supplies_Mug_1', -0.25, -2.2, 2.0],
     ['Supplies_WaterBottle', -1.35, -2.15, 0], ['Supplies_SteelBottle', -1.0, -2.25, 0.4],
-  ]) b.place('supplies', null, x, 0, z, { ry, piece });
+  ]) b.place('supplies', null, x, 0, z, { ry, piece, inst: true });
 
   // Tents around the fire: one zipped shut with a light still on inside, one flattened.
   tent(b, -6.5, -5.5, face(-6.5, -5.5, 0, 0), 0x3e5a3a);
@@ -309,7 +355,7 @@ function camp(b) {
   tent(b, 7.5, 5.2, face(7.5, 5.2, 0, 0), 0x6a2618, { glowing: true });
 
   for (const [color, x, ly, z, ry, tilt] of [[0x3f5d3a, -4.6, 0, -3.4, 0.8, 0], [0x8a3022, 3.4, 0.16, -4.2, 2.4, PI / 2], [0x34445e, -9.2, 0.16, 3.2, -0.6, PI / 2]]) {
-    b.place('backpack', () => b.group(BACKPACK(color), x, ly, z, ry, tilt), x, 0, z, { ry, tilt });
+    b.place('backpack', () => b.group(BACKPACK(color), x, ly, z, ry, tilt), x, 0, z, { ry, tilt, inst: true });
   }
 
   // Cooler on its side with the lid facing the spilled food.
@@ -317,7 +363,7 @@ function camp(b) {
     3.8, 0, 2.6, { ry: 1.2, tilt: PI / 2 });
   b.box(3.8, 2.6, 0.7, 0.44, 1.2);
   for (const [x, z, piece, tilt] of [[4.4, 3.1, 'Supplies_TinCan', PI / 2], [4.9, 2.4, 'Supplies_FoodBox', 0], [4.2, 3.7, 'Supplies_TinCan', PI / 2], [5.3, 3.3, 'Supplies_Mug_2', PI / 2]]) {
-    b.place('supplies', () => b.put('cyl', 0x9a3a2a, x, 0.04, z, 0.07, 0.12, 0.07, x, 0, PI / 2), x, 0, z, { ry: x, tilt, piece });
+    b.place('supplies', () => b.put('cyl', 0x9a3a2a, x, 0.04, z, 0.07, 0.12, 0.07, x, 0, PI / 2), x, 0, z, { ry: x, tilt, piece, inst: true });
   }
 
   // Firewood pile and an axe left in the chopping stump.
@@ -335,10 +381,8 @@ function camp(b) {
 
   // Clothesline between two posts.
   for (const z of [-3, -9]) { b.put('cyl', C.wood, -11, 1.0, z, 0.08, 2.0, 0.08); b.post(-11, z, 0.1); }
-  if (b.place('kitLine', null, -11, 1.8, -6, { piece: 'Line_Rope' })) { // sagging rope, draped shirt and towel from Blender
-    b.place('kitLine', null, -11, 1.19, -5.21, { ry: PI / 2, piece: 'Line_Shirt' });
-    b.place('kitLine', null, -11, 1.33, -7.11, { ry: PI / 2, piece: 'Line_Towel' });
-  } else {
+  // Line_Set: sagging rope with the shirt and towel hanging from it (hem 1.19 m, so the rope's lowest point is at 1.8 m).
+  if (!b.place('kitLine', null, -11, 1.19, -6, { piece: 'Line_Set' })) {
     b.put('box', C.pale, -11, 1.9, -6, 0.015, 0.015, 6);
     b.put('box', 0x6a6a72, -11, 1.6, -5.2, 0.04, 0.6, 0.5);
     b.put('box', 0x8a2a24, -11, 1.65, -7.3, 0.04, 0.5, 0.45);
@@ -346,8 +390,8 @@ function camp(b) {
 
   // A camera on a tripod pointed at the trees, still recording.
   b.within(-3, -9, PI, () => {
-    if (b.place('kitCamera', null, 0, 0, 0, { piece: 'Cam_Tripod' })) b.place('kitCamera', null, 0, 1.297, -0.03, { piece: 'Cam_Body' });
-    else {
+    // Cam_Rig: tripod and camcorder in one mesh (the camcorder sits 1.297 m up, 3 cm behind the footprint centre).
+    if (!b.place('kitCamera', null, 0, 0, 0, { piece: 'Cam_Rig' })) {
       for (let i = 0; i < 3; i++) {
         const a = (i / 3) * TAU;
         b.put('cyl', C.metal, Math.sin(a) * 0.22, 0.65, Math.cos(a) * 0.22, 0.025, 1.35, 0.025, a, 0.33);
@@ -378,7 +422,7 @@ function cabin(b) {
   const s = SITES.cabin;
   b.frame(s.x, s.z, Math.atan2(-13, 8)); // front door faces the trail from camp
   const W = 6, D = 5, H = 2.6, F = 0.3;
-  b.model('cabin', () => {
+  const shell = () => { // procedural stand-in, used only if kit_landmarks.glb is missing
     b.put('box', C.darkWood, 0, F / 2, 0, W, F, D);
     b.put('box', C.logWall, 0, F + H / 2, -D / 2, W, H, 0.22);
     b.put('box', C.logWall, -W / 2, F + H / 2, 0, 0.22, H, D);
@@ -408,13 +452,10 @@ function cabin(b) {
     b.put('box', C.wood, 0, 0.06, D / 2 + 2, 1.2, 0.1, 0.4);
     b.put('box', C.roof, 0, F + H - 0.1, D / 2 + 0.95, W + 0.4, 0.08, 1.9, 0, 0.12);
     for (const x of [-2.9, 2.9]) b.put('cyl', C.wood, x, 1.4, D / 2 + 1.7, 0.14, 2.6, 0.14);
-    b.group(CHAIR(C.wood), -2, 0.26, D / 2 + 0.9, 0.4);
 
-    // Inside: table with a lamp still burning, a chair on its back, a stained bed.
+    // Inside: table, a stained bed.
     b.put('box', C.wood, -1.6, F + 0.75, -1.4, 1.2, 0.05, 0.7);
     for (const [x, z] of [[-2.1, -1.65], [-1.1, -1.65], [-2.1, -1.15], [-1.1, -1.15]]) b.put('box', C.wood, x, F + 0.37, z, 0.05, 0.74, 0.05);
-    b.group(LANTERN(true), -1.4, F + 0.78, -1.3);
-    b.group(CHAIR(C.wood), -0.5, F + 0.25, -0.4, 1.9, -PI / 2);
     b.put('box', C.darkWood, 2.2, F + 0.18, -1.3, 0.9, 0.35, 1.9);
     b.put('box', 0x8a8472, 2.2, F + 0.42, -1.3, 0.85, 0.14, 1.85);
     b.put('box', 0x3a1210, 2.25, F + 0.5, -1.0, 0.5, 0.01, 0.6);
@@ -427,7 +468,12 @@ function cabin(b) {
         b.put('box', C.pale, x0 + 0.1, y, -D / 2 + 0.125, 0.018, 0.3, 0.01, 0, 0, 1.0);
       }
     }
-  });
+  };
+  land(b, 'Cabin', shell);
+  // Loose furniture stays procedural (the lamp is still burning): porch chair, lantern on the table, a chair on its back.
+  b.group(CHAIR(C.wood), -2, 0.26, D / 2 + 0.9, 0.4);
+  b.group(LANTERN(true), -1.4, F + 0.78, -1.3);
+  b.group(CHAIR(C.wood), -0.5, F + 0.25, -0.4, 1.9, -PI / 2);
 
   for (const [x, z, sx, sz] of [[0, -D / 2, W, 0.22], [-W / 2, 0, 0.22, D], [W / 2, 0, 0.22, D], [-1.75, D / 2, 2.5, 0.22], [1.75, D / 2, 2.5, 0.22]]) b.box(x, z, sx, sz);
   b.box(W / 2 + 0.45, -1, 0.7, 0.7);
@@ -495,7 +541,7 @@ function rangerStation(b) {
 function stationInterior(b, F, D) {
   const folders = [0x8a7a55, 0x6a3a2a, 0x4a5a45, 0x9a8f78, 0x5a4a38];
   // Back wall, left to right: shelves, filing cabinet, photograph wall, map.
-  const P = (piece, fallback, lx, ly, lz, o = {}) => b.place('rangerProps', fallback, lx, ly, lz, { piece, ...o });
+  const P = (piece, fallback, lx, ly, lz, o = {}) => b.place('rangerProps', fallback, lx, ly, lz, { piece, dynamic: true, ...o }); // gen_*, brk_*, radio_* parts are animated by chapterThree.js
   P('shelves', () => {
     for (const y of [0.05, 0.6, 1.1, 1.6, 2.05]) b.put('box', C.wood, -1.55, F + y, -1.72, 1.6, 0.04, 0.4);
     for (const x of [-2.33, -0.77]) b.put('box', C.wood, x, F + 1.05, -1.72, 0.04, 2.05, 0.4);
@@ -557,7 +603,7 @@ function watchtower(b) {
   const s = SITES.tower;
   b.frame(s.x, s.z, 0.3);
   const L = 1.7; // half spacing of the legs
-  b.model('watchtower', () => {
+  const stand = () => { // procedural stand-in, used only if kit_landmarks.glb is missing
     for (const [x, z] of [[-L, -L], [L, -L], [-L, L], [L, L]]) b.put('box', C.darkWood, x, 5.1, z, 0.24, 10.2, 0.24);
     const brace = Math.atan2(2 * L, 3.3);
     const length = Math.hypot(2 * L, 3.3);
@@ -574,13 +620,14 @@ function watchtower(b) {
     for (const [x, z, sx, sz] of [[0, -2.06, 4.2, 0.08], [0, 2.06, 4.2, 0.08], [-2.06, 0, 0.08, 4.2], [2.06, 0, 0.08, 4.2]]) b.put('box', C.wood, x, 10.7, z, sx, 1.0, sz);
     for (const [x, z] of [[-2, -2], [2, -2], [-2, 2], [2, 2]]) b.put('box', C.darkWood, x, 11.35, z, 0.12, 2.3, 0.12);
     b.put('prism', C.roof, 0, 12.5, 0, 4.8, 1.4, 4.8);
-    b.put('box', C.cloth, 1.2, 9.85, 2.12, 0.5, 0.9, 0.02); // torn cloth hanging off the rail
     // Ladder with its lower rungs broken off, so nobody is climbing it.
     for (const x of [-0.25, 0.25]) b.put('box', C.wood, x, 5, L + 0.25, 0.06, 10, 0.06);
     for (let y = 2.6; y < 10; y += 0.35) b.put('box', C.wood, 0, y, L + 0.25, 0.5, 0.04, 0.04);
     b.put('box', C.wood, 0.4, 0.03, L + 1.0, 0.5, 0.04, 0.04, 0.6);
     b.put('box', C.wood, -0.3, 0.03, L + 1.3, 0.5, 0.04, 0.04, 2.1);
-  });
+  };
+  if (land(b, 'Tower', stand)) land(b, 'Tower_Ladder'); // the ladder is its own piece: the game's world ladder position stays at z = L + 0.25
+  b.put('box', C.cloth, 1.2, 9.85, 2.12, 0.5, 0.9, 0.02); // torn cloth hanging off the rail
   for (const [x, z] of [[-L, -L], [L, -L], [-L, L], [L, L]]) b.post(x, z, 0.25);
   b.box(0, L + 0.25, 0.7, 0.2);
   b.reserve(0, 0, 4.5);
@@ -617,23 +664,33 @@ function lake(b) {
 function ritual(b) {
   const s = SITES.ritual;
   b.frame(s.x, s.z);
+  // Stone ring, scorched ground and effigy come from kit_landmarks.glb; the procedural versions are the stand-in.
+  const ring = () => {
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * TAU;
+      const x = Math.cos(a) * 6.2;
+      const z = Math.sin(a) * 6.2;
+      const h = 1.4 + ((i * 7) % 5) * 0.2;
+      b.put('box', C.stone, x, h / 2 - 0.1, z, 0.7, h, 0.45, face(x, z, 0, 0), (i % 3 - 1) * 0.07);
+    }
+  };
+  const ground = () => b.put('cyl', C.black, 0, 0.01, 0, 4, 0.02, 4); // scorched ground
+  const effigy = () => { // antlered stick effigy in the centre
+    b.put('cyl', C.darkWood, 0, 1.3, 0, 0.08, 2.6, 0.08);
+    b.put('cyl', C.darkWood, 0, 1.9, 0, 0.05, 1.6, 0.05, 0, 0, PI / 2);
+    b.put('ico', C.cloth, 0, 2.55, 0, 0.38, 0.45, 0.32);
+    for (const side of [-1, 1]) {
+      b.put('cyl', C.darkWood, side * 0.22, 3.0, 0, 0.03, 0.8, 0.03, 0, 0, -side * 0.6);
+      b.put('cyl', C.darkWood, side * 0.45, 3.35, 0.05, 0.02, 0.45, 0.02, 0, 0.3, side * 0.2);
+      b.put('cyl', C.darkWood, side * 0.2, 0.4, 0, 0.04, 0.9, 0.04, 0, 0, side * 0.35);
+    }
+  };
+  land(b, 'Ritual_Stones', ring);
+  land(b, 'Ritual_Ground', ground);
+  land(b, 'Ritual_Effigy', effigy);
   for (let i = 0; i < 9; i++) {
     const a = (i / 9) * TAU;
-    const x = Math.cos(a) * 6.2;
-    const z = Math.sin(a) * 6.2;
-    const h = 1.4 + ((i * 7) % 5) * 0.2;
-    b.put('box', C.stone, x, h / 2 - 0.1, z, 0.7, h, 0.45, face(x, z, 0, 0), (i % 3 - 1) * 0.07);
-    b.post(x, z, 0.45);
-  }
-  b.put('cyl', C.black, 0, 0.01, 0, 4, 0.02, 4); // scorched ground
-  // Antlered stick effigy in the centre.
-  b.put('cyl', C.darkWood, 0, 1.3, 0, 0.08, 2.6, 0.08);
-  b.put('cyl', C.darkWood, 0, 1.9, 0, 0.05, 1.6, 0.05, 0, 0, PI / 2);
-  b.put('ico', C.cloth, 0, 2.55, 0, 0.38, 0.45, 0.32);
-  for (const side of [-1, 1]) {
-    b.put('cyl', C.darkWood, side * 0.22, 3.0, 0, 0.03, 0.8, 0.03, 0, 0, -side * 0.6);
-    b.put('cyl', C.darkWood, side * 0.45, 3.35, 0.05, 0.02, 0.45, 0.02, 0, 0.3, side * 0.2);
-    b.put('cyl', C.darkWood, side * 0.2, 0.4, 0, 0.04, 0.9, 0.04, 0, 0, side * 0.35);
+    b.post(Math.cos(a) * 6.2, Math.sin(a) * 6.2, 0.45);
   }
   b.post(0, 0, 0.3);
   // Candles still burning around the scorch mark: someone was here tonight.
@@ -680,17 +737,21 @@ function trailhead(b) {
 
   // Trailhead map board covered in posters.
   b.frame(s.x - 3.5, s.z - 2, face(s.x - 3.5, s.z - 2, s.x, s.z));
-  for (const x of [-0.9, 0.9]) b.put('cyl', C.wood, x, 1.1, 0, 0.12, 2.2, 0.12);
-  b.put('box', C.wood, 0, 1.55, 0, 2.0, 1.2, 0.08);
-  b.put('box', 0x8a8a6a, -0.3, 1.6, 0.05, 1.1, 0.8, 0.01);
-  for (const [x, y] of [[0.55, 1.8], [0.6, 1.35], [-0.75, 1.25]]) b.put('box', 0xc8c0a8, x, y, 0.06, 0.3, 0.38, 0.01);
+  land(b, 'Trail_Board', () => {
+    for (const x of [-0.9, 0.9]) b.put('cyl', C.wood, x, 1.1, 0, 0.12, 2.2, 0.12);
+    b.put('box', C.wood, 0, 1.55, 0, 2.0, 1.2, 0.08);
+    b.put('box', 0x8a8a6a, -0.3, 1.6, 0.05, 1.1, 0.8, 0.01);
+    for (const [x, y] of [[0.55, 1.8], [0.6, 1.35], [-0.75, 1.25]]) b.put('box', 0xc8c0a8, x, y, 0.06, 0.3, 0.38, 0.01);
+  });
   b.box(0, 0, 2.1, 0.3);
   b.reserve(0, 0, 1.5);
 
   // The road out is blocked by a fallen pine.
   b.frame(14, 106.5, 0.1);
-  b.put('cyl', C.darkWood, 0, 0.45, 0, 0.8, 12, 0.8, 0, 0, PI / 2);
-  b.put('ico', C.dirt, -6.2, 0.9, 0, 1.2, 2.2, 2.2);
+  land(b, 'Fallen_Pine', () => {
+    b.put('cyl', C.darkWood, 0, 0.45, 0, 0.8, 12, 0.8, 0, 0, PI / 2);
+    b.put('ico', C.dirt, -6.2, 0.9, 0, 1.2, 2.2, 2.2);
+  });
   b.platform(0, 0, 12.5, 0.9, 0.85); // climbable: the walk in from the road starts by stepping over it
 }
 
@@ -705,7 +766,7 @@ const SIGN_PLANK = new Map([[C.wood, 'Sign_Plank_Camp'], [C.darkWood, 'Sign_Plan
 export function signpost(b, x, z, planks, post = true) {
   b.frame(x, z);
   if (post) {
-    b.place('kitSigns', () => b.put('cyl', C.darkWood, 0, 0.85, 0, 0.1, 1.7, 0.1), 0, 0, 0, { piece: 'Sign_Post' });
+    b.place('kitSigns', () => b.put('cyl', C.darkWood, 0, 0.85, 0, 0.1, 1.7, 0.1), 0, 0, 0, { piece: 'Sign_Post', inst: true });
     b.post(0, 0, 0.08);
   }
   for (const [[tx, tz], y, color, droop = 0, blaze = false, piece] of planks) {
@@ -713,7 +774,7 @@ export function signpost(b, x, z, planks, post = true) {
     const dx = (tx - x) / len, dz = (tz - z) / len;
     const ry = Math.atan2(-dz, dx); // plank's long side points at the target
     b.place('kitSigns', () => b.put('box', color, dx * 0.45, y, dz * 0.45, 0.85, 0.14, 0.03, ry, 0, droop),
-      dx * 0.5, y - 0.075, dz * 0.5, { ry, roll: droop, piece: piece ?? SIGN_PLANK.get(color) ?? 'Sign_Plank_Faded' });
+      dx * 0.5, y - 0.075, dz * 0.5, { ry, roll: droop, piece: piece ?? SIGN_PLANK.get(color) ?? 'Sign_Plank_Faded', inst: true });
     if (blaze) b.put('box', C.white, dx * 0.7, y, dz * 0.7, 0.12, 0.08, 0.035, ry); // same paint as the trail blazes
   }
 }
@@ -751,7 +812,7 @@ function oldCamp(b) {
     b.put('ico', 0x5f5d58, Math.cos(a) * 0.7, 0.05, Math.sin(a) * 0.7, 0.3, 0.2, 0.26, a);
   }
   b.put('cyl', C.ash, 0, 0.01, 0, 1.2, 0.02, 1.2);
-  tent(b, 3.5, 2.5, 2.4, 0x5f5a48, { collapsed: true, piece: 'Tent_CollapsedOlive' });
+  tent(b, 3.5, 2.5, 2.4, 0x5f5a48, { collapsed: true });
   b.place('kitCamera', null, 2.5, 0, 1.3, { ry: 0.6, roll: 1.45, piece: 'Cam_Body' }); // the Chapter Four camcorder, dropped beside the canvas
   // Rusted grill.
   b.put('box', C.rust, -2.5, 0.75, 1.5, 0.8, 0.05, 0.5);
@@ -773,7 +834,8 @@ function oldCamp(b) {
 function deadTreeLandmark(b) {
   const s = SITES.deadTree;
   b.frame(s.x - 4, s.z - 1);
-  b.tree('dead', 0, 0, 2.1, 0.4);
+  // The Blender tree carries the cloth attach points below; the instanced dead tree stays as the stand-in (and its collider radius, 0.26 * 2.1).
+  if (land(b, 'Dead_Tree', () => b.tree('dead', 0, 0, 2.1, 0.4))) b.post(0, 0, 0.55);
   b.put('box', C.red, 0.22, 1.7, 0.47, 0.06, 0.7, 0.02, 0.4, 0, 0.7);
   b.put('box', C.red, 0.22, 1.7, 0.47, 0.06, 0.7, 0.02, 0.4, 0, -0.7);
   for (let i = 0; i < 12; i++) {

@@ -54,6 +54,7 @@ def add_text(host, body, size, x, y, z, mat, flip=False, extrude=0.0035):
     curve.body = body
     curve.size = size
     curve.extrude = extrude
+    curve.resolution_u = 2  # coarse font curves: about a quarter of the default triangles
     curve.align_x = "CENTER"
     curve.align_y = "CENTER"
     ob = bpy.data.objects.new("txt", curve)
@@ -108,7 +109,7 @@ def build_signs(k):
             b.box((-0.3 + seed * 0.02, s * PT / 2, 0.02 * s), (0.1 + seed * 0.02, s * PT / 2, 0.03 * s), (0, s, 0), 0.006, 0.002, crack)
         host = k.add(name, b, math.radians(40))
         if text:
-            for flip, z in ((False, -PT / 2 + 0.001), (True, PT / 2 - 0.001)):
+            for flip, z in ((False, -PT / 2 + 0.001),):  # front face only: the back is never read
                 add_text(host, text[0], text[1], text[2], 0.0, z, text_mat, flip)
         return host
 

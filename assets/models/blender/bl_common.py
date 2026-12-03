@@ -7,6 +7,9 @@ Import from a generator run headless by Blender:
   colour layer (COLOR_0 in the GLB). The glTF viewer multiplies it into the base colour, so it only
   darkens or tints: base colours are therefore authored a little brighter than the final look.
 - merge(): joins static meshes (one GLB primitive per material) while keeping named pieces apart.
+- flatten(): bakes each face's material base colour into the vertex colours (per corner) and swaps in one shared
+  white material, so a piece exports as one GLB primitive (one draw call). Emissive, transparent and glass
+  materials are kept.
 - run(): the camping pack build/validate/export pipeline with vertex colours enabled.
 """
 import math
@@ -165,13 +168,61 @@ def merge(kit, keep=(), name="Body"):
     meshes[0].name = f"{kit.prefix}_{name}"
     meshes[0].data.name = meshes[0].name
 
+def _bsdf(m):
+    return next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
 
-def run(stem, root_name, prefix, build, expect, weather_kw=None, join=True, keep=()):
-    """pack.run with joining and weathering applied before the origin is centred on the footprint."""
+
+def flatten(objs, keep_words=("glass", "lens", "screen", "flame", "glow")):
+    """One material per mesh: base colours (linear) are multiplied into the 'Weather' colours per face corner, so faces
+    sharing a vertex across a material border keep their own colour. Materials that are emissive, transparent or named
+    like glass stay as separate slots. Run after weather()."""
+    white = bpy.data.materials.get("VertexColour") or pack.material("VertexColour", (1.0, 1.0, 1.0), 0.9)
+
+    def keeps(m):
+        b = _bsdf(m)
+        em = b.inputs["Emission Color"].default_value
+        return ((b.inputs["Emission Strength"].default_value > 0 and max(em[:3]) > 0.01)
+                or b.inputs["Alpha"].default_value < 1 or any(w in m.name.lower() for w in keep_words))
+
+    for o in objs:
+        me = o.data
+        if not me.materials:
+            continue
+        old = me.color_attributes.get("Weather")
+        pts = [tuple(d.color)[:3] for d in old.data] if old else [(1.0, 1.0, 1.0)] * len(me.vertices)
+        mats = list(me.materials)
+        kept = [m for m in mats if keeps(m)]
+        slot_of = [1 + kept.index(m) if m in kept else 0 for m in mats]
+        base = [(1.0, 1.0, 1.0) if m in kept else tuple(_bsdf(m).inputs["Base Color"].default_value)[:3] for m in mats]
+        cols = [0.0] * (4 * len(me.loops))
+        for poly in me.polygons:
+            bc_ = base[poly.material_index]
+            for li in poly.loop_indices:
+                c = pts[me.loops[li].vertex_index]
+                cols[4 * li:4 * li + 4] = (c[0] * bc_[0], c[1] * bc_[1], c[2] * bc_[2], 1.0)
+        idx = [slot_of[p.material_index] for p in me.polygons]
+        for name in [a.name for a in me.color_attributes]:
+            me.color_attributes.remove(me.color_attributes[name])
+        layer = me.color_attributes.new("Weather", "FLOAT_COLOR", "CORNER")
+        layer.data.foreach_set("color", cols)
+        me.color_attributes.active_color = layer
+        me.color_attributes.render_color_index = me.color_attributes.find("Weather")
+        me.materials.clear()
+        for m in [white] + kept:
+            me.materials.append(m)
+        me.polygons.foreach_set("material_index", idx)
+        me.update()
+
+
+
+def run(stem, root_name, prefix, build, expect, weather_kw=None, join=True, keep=(), flat=True, flat_words=("glass", "lens", "screen", "flame", "glow")):
+    """pack.run with joining, weathering and (flat=True) material flattening applied before the origin is centred."""
     def build_all(kit):
         build(kit)
         if join:
             merge(kit, keep)
         if weather_kw is not None:
             weather(kit.meshes(), **weather_kw)
+        if flat:
+            flatten(kit.meshes(), flat_words)
     return pack.run(stem, root_name, prefix, build_all, expect)

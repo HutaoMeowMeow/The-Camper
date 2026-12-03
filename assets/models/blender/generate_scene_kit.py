@@ -6,7 +6,7 @@ Run headless from the project root:
 
 Each asset is a multi-piece kit (one mesh per named piece) exported to public/models/<asset>.glb:
   kit_car      Car_Body, Car_Door       front is +Y in Blender = -Z in three.js (Opening.js convention)
-  kit_camera   Cam_Tripod, Cam_Body     camcorder front is -Y in Blender = +Z in three.js
+  kit_camera   Cam_Rig, Cam_Body    camcorder front is -Y in Blender = +Z in three.js
   kit_boat     Boat_Hull, Boat_Oar      hull is upturned, long axis along Y
   kit_dock     Dock_Deck, Dock_Piles    boards run across X, piles reach 2.4 m below the waterline (z = 0)
 """
@@ -16,6 +16,7 @@ import random
 import sys
 import traceback
 
+import bpy
 from mathutils import Vector, noise
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -89,7 +90,7 @@ def build_camera(k):
     tube(t, hub + V((0.03, 0, 0.04)), hub + V((0.3, 0, 0)), 0.009, plastic, 8)  # pan handle
     with t.at(move(0, 0, 1.285)):
         t.rbox(0.07, 0.09, 0.012, 0.01, 0.004, plastic)  # camera plate
-    k.add("Tripod", t, math.radians(40))
+    tri = k.add("Tripod", t, math.radians(40))
     c = MeshBuilder()  # camcorder standing on z=0, lens toward -Y
     c.rbox(0.085, 0.2, 0.11, 0.02, 0.008, plastic)
     tube(c, (0, -0.095, 0.062), (0, -0.19, 0.062), 0.034, plastic, 14)
@@ -108,7 +109,24 @@ def build_camera(k):
     c.box((-0.03, -0.07, 0.11), (-0.03, 0.04, 0.11), (0, 0, 1), 0.012, 0.012, plastic)  # carry handle
     tube(c, (0, -0.1, 0.11), (0, -0.15, 0.118), 0.01, steel, 8)  # mic
     o = k.add("Body", c, math.radians(40))
-    o.data.transform(move(1.2, 0, 0))  # beside the tripod so the pieces don't overlap in the file
+    # Cam_Rig = tripod + camcorder on its plate, one mesh for the camp; Cam_Body stays alone for the old camp (Chapter Four).
+    # The camcorder's footprint centre sits 3 cm behind the tripod's footprint centre (the old two-piece placement), resting on the plate top.
+    tv = [v.co for v in tri.data.vertices]
+    bv = [v.co for v in o.data.vertices]
+    tc = V(((min(p.x for p in tv) + max(p.x for p in tv)) / 2, (min(p.y for p in tv) + max(p.y for p in tv)) / 2, 0))
+    bcn = V(((min(p.x for p in bv) + max(p.x for p in bv)) / 2, (min(p.y for p in bv) + max(p.y for p in bv)) / 2, min(p.z for p in bv)))
+    rig_t, rig_b = tri.copy(), o.copy()
+    rig_t.data, rig_b.data = tri.data.copy(), o.data.copy()
+    for ob in (rig_t, rig_b):
+        k.coll.objects.link(ob)
+    rig_b.data.transform(move(*(tc + V((0, 0.03, min(p.z for p in tv) + 1.297)) - bcn)))
+    for ob in (rig_t, rig_b):
+        ob.select_set(True)
+    bpy.context.view_layer.objects.active = rig_t
+    bpy.ops.object.join()
+    rig_t.name = rig_t.data.name = "Cam_Rig"
+    bpy.data.objects.remove(tri)  # the standalone tripod is not used in-game
+    o.data.transform(move(1.2, 0, 0))  # beside the rig so the pieces don't overlap in the file
     o.data.update()
 
 
@@ -174,8 +192,9 @@ def build_dock(k):
         c = x + w / 2
         z = 0.30 + rnd.uniform(-0.006, 0.006)
         d.box((c, -0.8 + rnd.uniform(-0.03, 0.03), z), (c, 0.8 + rnd.uniform(-0.03, 0.03), z + rnd.uniform(-0.008, 0.008)), (0, 0, 1), w, 0.05, board)
-        for yy in (-0.62, 0.62):
-            d.box((c, yy, z + 0.05), (c, yy + 0.02, z + 0.05), (0, 0, 1), 0.02, 0.004, nailm)
+        for yy in (-0.62, 0.62):  # nail head: a 4-triangle dark pyramid instead of a 12-triangle box
+            nz = z + 0.05
+            d.loft([[(c - 0.01, yy - 0.006, nz), (c + 0.01, yy - 0.006, nz), (c, yy + 0.012, nz)], [(c, yy, nz + 0.004)]], nailm)
         x += w + rnd.uniform(0.012, 0.025)
     for y in (-0.55, 0.0, 0.55):  # stringers under the boards
         d.box((-4.4, y, 0.18), (4.4, y, 0.18), (0, 0, 1), 0.12, 0.12, beam)
@@ -219,7 +238,7 @@ def main():
         if only and stem not in only:
             continue
         try:
-            results.append((stem, bc.run(stem, root, prefix, build, expect, wkw, join=False), None))
+            results.append((stem, bc.run(stem, root, prefix, build, expect, wkw, join=False, flat=stem != "kit_car", flat_words=()), None))
         except Exception as e:
             traceback.print_exc()
             results.append((stem, None, f"{type(e).__name__}: {e}"))

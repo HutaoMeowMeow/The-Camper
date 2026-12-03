@@ -5,8 +5,9 @@ kit_line.glb through models.js; no other script builds these shapes (generate_ca
 Run:  blender.exe -b --factory-startup --python-exit-code 1 --python assets/models/blender/generate_tents.py -- --force
 
 Tents: ridge along Blender Y, door on the -Y end (= +Z in three.js), 2.2 m wide x 1.4 m tall x 2.6 m long.
-Lit tent: orange fabric with emissive material plus bright vertex colours, no transparency.
-Clothesline: Line_Rope (sagging, 6 m along Y), Line_Shirt and Line_Towel hang from it; model origin is the rope's lowest ends.
+Tent_Closed (also the lit tent: props.js renders it with a vertex-colour MeshBasicMaterial) and Tent_Collapsed (both colours):
+light neutral fabric colours that props.js tints per instance; the glow gradient for the lit tent is baked in (lit_gradient).
+Clothesline: Line_Set = sagging rope (6 m along Y) with the shirt and towel hanging from it; origin at the footprint centre, lowest point = the shirt hem.
 """
 import math
 import os
@@ -19,7 +20,7 @@ from mathutils import Vector, noise
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bl_common as bc  # noqa: E402
 
-MeshBuilder, move = bc.MeshBuilder, bc.move
+MeshBuilder, move, rot = bc.MeshBuilder, bc.move, bc.rot
 V = Vector
 
 
@@ -86,30 +87,30 @@ def collapsed(b, fabric, pole, seed):
 
 
 def build_tents(k):
-    green = k.mat("TentGreen", (0.08, 0.15, 0.06), 0.9)
-    lit = k.mat("TentLit", (1.0, 0.58, 0.22), 0.9)
-    blue = k.mat("TentBlue", (0.06, 0.1, 0.2), 0.92)
-    olive = k.mat("TentOlive", (0.17, 0.15, 0.1), 0.92)
-    floor = k.mat("TentFloor", (0.05, 0.05, 0.045), 0.95)
-    dark = k.mat("TentDoor", (0.02, 0.02, 0.025), 0.95)
-    pole = k.mat("TentPole", (0.2, 0.2, 0.2), 0.5, 0.6)
-    rope = k.mat("TentRope", (0.3, 0.27, 0.2), 0.95)
-    glow = lit
-    bsdf = glow.node_tree.nodes.get("Principled BSDF")
-    bsdf.inputs["Emission Color"].default_value = (1.0, 0.45, 0.12, 1.0)
-    bsdf.inputs["Emission Strength"].default_value = 1.2
-    for name, mat, off in (("Closed", green, 0.0), ("Lit", lit, 5.0)):
-        b = MeshBuilder()
-        tent_body(b, mat, floor, dark, pole, rope)
-        o = k.add(name, b, math.radians(40))
-        o.data.transform(move(off, 0, 0))
-        o.data.update()
-    for name, mat, off, seed in (("CollapsedBlue", blue, 10.0, 3.1), ("CollapsedOlive", olive, 15.0, 7.7)):
-        b = MeshBuilder()
-        collapsed(b, mat, pole, seed)
-        o = k.add(name, b, math.radians(40))
-        o.data.transform(move(off, 0, 0))
-        o.data.update()
+    # Fabric is a neutral light grey: props.js tints every instance (closed green, collapsed blue/olive, lit reddish-brown).
+    # Everything else (door, poles, ropes) is baked at its own brightness and gets tinted along with it.
+    fabric = k.mat("TentFabric", (0.9, 0.9, 0.9), 0.9)
+    floor = k.mat("TentFloor", (0.5, 0.5, 0.45), 0.95)
+    dark = k.mat("TentDoor", (0.3, 0.3, 0.33), 0.95)
+    pole = k.mat("TentPole", (0.6, 0.6, 0.6), 0.5, 0.6)
+    rope = k.mat("TentRope", (0.65, 0.6, 0.5), 0.95)
+    b = MeshBuilder()  # one closed-tent mesh serves the closed and the lit tent
+    tent_body(b, fabric, floor, dark, pole, rope)
+    k.add("Closed", b, math.radians(40))
+    b = MeshBuilder()  # one collapsed mesh serves both colours
+    collapsed(b, fabric, pole, 3.1)
+    o = k.add("Collapsed", b, math.radians(40))
+    o.data.transform(move(5.0, 0, 0))
+    o.data.update()
+
+
+def lit_gradient(p, n, kind):
+    """Baked glow for the lit tent: bright lower walls and doorway, darker towards the ridge (rendered unlit in-game)."""
+    t = max(0.0, min(1.0, p.z / 1.45))
+    f = 1.1 - 0.5 * t * t
+    if p.y < -1.0 and abs(p.x) < 0.6 and p.z < 1.1:  # doorway end
+        f *= 1.3
+    return (f, f, f)
 
 
 def cloth(b, mat, w, h, y0, x0, wave, seed, thick=0.012, nx=6, nz=6):
@@ -142,19 +143,22 @@ def build_line(k):
     for sx in (-1, 1):
         s.box((sx * 0.25, 0, -0.04), (sx * 0.4, 0.02, -0.28), (0, 1, 0), 0.09, 0.016, shirt)
     so = k.add("Shirt", s, math.radians(40))
+    so.data.transform(rot("Z", 90))  # cloth hangs in the plane of the rope
     so.data.transform(move(0, yc, H + 0.0))  # shoulders just under the rope
     t = MeshBuilder()  # towel hung over the line
     cloth(t, towel, 0.45, 0.5, 0, 0, 0.03, 2.2)
     to = k.add("Towel", t, math.radians(40))
+    to.data.transform(rot("Z", 90))
     to.data.transform(move(0, 1.1, H + 0.02))
+    bc.merge(k, name="Set")  # rope + shirt + towel are always placed together: Line_Set
 
 
 def main():
     out = []
     for stem, root, prefix, build, expect, wkw in (
         ("kit_tents", "KitTents", "Tent", build_tents, ((2.0, 2.4, 0.3), (20.0, 5.0, 1.6)),
-         dict(ao=0.5, dirt=0.4, dirt_h=0.2, wear=0.3, mottle=0.35, seed=21.0)),
-        ("kit_line", "KitLine", "Line", build_line, ((0.4, 5.0, 0.6), (1.3, 6.4, 1.2)),
+         dict(ao=0.5, dirt=0.4, dirt_h=0.2, wear=0.3, mottle=0.35, seed=21.0, extra=lit_gradient)),
+        ("kit_line", "KitLine", "Line", build_line, ((0.03, 5.0, 0.6), (1.3, 6.4, 1.2)),
          dict(ao=0.3, dirt=0.2, wear=0.3, mottle=0.3, seed=22.0)),
     ):
         try:

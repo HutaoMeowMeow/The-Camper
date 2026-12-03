@@ -910,7 +910,8 @@ def check_islands(ob):
         if not all(e.is_contiguous for g in island for e in g.edges):
             bad.append(f"island at face {f.index} is open or inconsistently wound")
             continue
-        vol = sum(g.verts[0].co.dot(g.verts[i].co.cross(g.verts[i + 1].co)) for g in island for i in range(1, len(g.verts) - 1))
+        o = island[0].verts[0].co.copy()  # measured from the island itself: tiny parts far from the origin lose their sign to float32
+        vol = sum((g.verts[0].co - o).dot((g.verts[i].co - o).cross(g.verts[i + 1].co - o)) for g in island for i in range(1, len(g.verts) - 1))
         if vol <= 0:
             bad.append(f"island at face {f.index} faces inward")
     bm.free()

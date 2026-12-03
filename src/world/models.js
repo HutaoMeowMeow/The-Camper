@@ -30,7 +30,6 @@ export const MODEL_URLS = {
   firewood: `${BASE}models/firewood.glb`,
   supplies: `${BASE}models/camping_supplies.glb`,
   // Phase 0/1 environment kits (generate_environment_kit.py): pieces are placed by name.
-  kitRocks: `${BASE}models/kit_rocks.glb`,
   kitWood: `${BASE}models/kit_wood.glb`,
   firepit: `${BASE}models/env_firepit.glb`,
   kitSigns: `${BASE}models/kit_signs.glb`,
@@ -40,9 +39,26 @@ export const MODEL_URLS = {
   kitCamera: `${BASE}models/kit_camera.glb`,
   kitBoat: `${BASE}models/kit_boat.glb`,
   kitDock: `${BASE}models/kit_dock.glb`,
+  kitLandmarks: `${BASE}models/kit_landmarks.glb`, // watchtower, cabin, dead tree, ritual site, trailhead board, fallen pine (generate_landmarks.py)
   // Skinned, 10 clips (kept on the root's .animations); watcher.js clones it per appearance.
   watcher: `${BASE}models/watcher.glb`,
 };
+
+// Ordinary props are matte and mostly vertex-coloured: Lambert shades them cheaper than Standard on integrated GPUs.
+// The car, camcorder and lantern keep their PBR materials (glass, metal, emissive flame), as do the station, tent and watcher.
+const LAMBERT_MODELS = new Set(['backpack', 'sleepingBag', 'chair', 'cooler', 'axe', 'firewood', 'supplies', 'kitWood', 'firepit', 'kitSigns', 'kitTents', 'kitLine', 'kitBoat', 'kitDock', 'kitLandmarks']);
+
+function toLambert(root, Lambert) {
+  const converted = new Map();
+  const swap = (m) => {
+    if (!m.isMeshStandardMaterial) return m;
+    if (!converted.has(m)) {
+      converted.set(m, new Lambert({ name: m.name, color: m.color, vertexColors: m.vertexColors, emissive: m.emissive, emissiveIntensity: m.emissiveIntensity, map: m.map, transparent: m.transparent, opacity: m.opacity, side: m.side }));
+    }
+    return converted.get(m);
+  };
+  root.traverse((o) => { if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(swap) : swap(o.material); });
+}
 
 // shortcut: one fixed timeout for every model, so a stalled request can't hang the loading screen; raise it if GLBs grow large.
 const MODEL_TIMEOUT_MS = 20000;
@@ -60,6 +76,7 @@ export async function loadModels(urls = MODEL_URLS, onProgress = () => {}) {
   }
 
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+  const { MeshLambertMaterial } = await import('three');
   const loader = new GLTFLoader();
   const done = entries.map(() => 0);
   const report = (i, fraction) => {
@@ -76,6 +93,7 @@ export async function loadModels(urls = MODEL_URLS, onProgress = () => {}) {
       const progress = (e) => { if (e.lengthComputable) report(i, 0.95 * (e.loaded / e.total)); };
       const gltf = await Promise.race([loader.loadAsync(url, progress), timeout]);
       gltf.scene.animations = gltf.animations;
+      if (LAMBERT_MODELS.has(id)) toLambert(gltf.scene, MeshLambertMaterial);
       models.set(id, gltf.scene);
     } catch (error) {
       console.warn(`Model "${id}" failed to load from ${url}; using the procedural version.`, error);

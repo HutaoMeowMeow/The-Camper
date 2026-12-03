@@ -5,6 +5,7 @@ mottling, rust, moss) and merges the static ones into a single mesh per asset.
       --python-exit-code 1 --python assets/models/blender/generate_pack_weathered.py -- --force [--only=a,b]
 
 Geometry, names and sizes come unchanged from generate_camping_pack.py (same builders, same size checks).
+Materials are flattened into vertex colours (bl_common.flatten) except the lantern, which keeps its PBR glass and flame.
 Named pieces stay separate meshes: Lantern_Flame (lantern), Supplies_* (supplies) and the firewood pieces.
 """
 import os
@@ -37,7 +38,7 @@ def main():
             continue
         wkw, join = PLAN[stem]
         try:
-            results.append((stem, bc.run(stem, root, prefix, build, expect, wkw, join=join), None))
+            results.append((stem, bc.run(stem, root, prefix, build, expect, wkw, join=join, flat=stem != "camping_lantern"), None))
         except Exception as e:
             traceback.print_exc()
             results.append((stem, None, f"{type(e).__name__}: {e}"))
