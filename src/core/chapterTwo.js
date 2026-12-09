@@ -37,7 +37,7 @@ export const C2_OBJECTIVES = [
 ];
 
 // Dry, clear ground round the lake (probed: above the water line, nothing within 1 m). Where it is first seen and where it leaves.
-const STAGES = [[-27.1, -15.9], [-23.6, -18.3], [-25.2, -23.2], [-25.3, -26.7], [-25, -30], [-25.3, -33.3], [-26.1, -36.5], [-27.5, -39.5], [-29.1, -42.5], [-31.8, -44.6], [-34.5, -46.5], [-37.5, -47.9], [-40.7, -48.7], [-47.3, -48.7], [-50.5, -47.9], [-53.5, -46.5], [-56.2, -44.6], [-58.6, -42.2], [-60.5, -39.5], [-62.8, -36.8], [-64.2, -33.6], [-66, -30]];
+export const STAGES = [[-27.1, -15.9], [-23.6, -18.3], [-25.2, -23.2], [-25.3, -26.7], [-25, -30], [-25.3, -33.3], [-26.1, -36.5], [-27.5, -39.5], [-29.1, -42.5], [-31.8, -44.6], [-34.5, -46.5], [-37.5, -47.9], [-40.7, -48.7], [-47.3, -48.7], [-50.5, -47.9], [-53.5, -46.5], [-56.2, -44.6], [-58.6, -42.2], [-60.5, -39.5], [-62.8, -36.8], [-64.2, -33.6], [-66, -30]];
 const STAGE = { min: 14, max: 28, ideal: 22, every: 0.5, unseen: 0.5 }; // m; s between tries; dot below which it is out of view
 const IDLE_RESTAGE = 15; // s given up while the player is still out in the open: it is put back where it can find them
 const IDLE_LEAVE = 6; // s given up after the player hid: it goes

@@ -39,6 +39,7 @@ export const MODEL_URLS = {
   kitCamera: `${BASE}models/kit_camera.glb`,
   kitBoat: `${BASE}models/kit_boat.glb`,
   kitDock: `${BASE}models/kit_dock.glb`,
+  kitLake: `${BASE}models/kit_lake.glb`, // shore banks, rocks, reeds, branches, belongings
   kitLandmarks: `${BASE}models/kit_landmarks.glb`, // watchtower, cabin, dead tree, ritual site, trailhead board, fallen pine (generate_landmarks.py)
   // Skinned, 10 clips (kept on the root's .animations); watcher.js clones it per appearance.
   watcher: `${BASE}models/watcher.glb`,
@@ -46,7 +47,7 @@ export const MODEL_URLS = {
 
 // Ordinary props are matte and mostly vertex-coloured: Lambert shades them cheaper than Standard on integrated GPUs.
 // The car, camcorder and lantern keep their PBR materials (glass, metal, emissive flame), as do the station, tent and watcher.
-const LAMBERT_MODELS = new Set(['backpack', 'sleepingBag', 'chair', 'cooler', 'axe', 'firewood', 'supplies', 'kitWood', 'firepit', 'kitSigns', 'kitTents', 'kitLine', 'kitBoat', 'kitDock', 'kitLandmarks']);
+const LAMBERT_MODELS = new Set(['backpack', 'sleepingBag', 'chair', 'cooler', 'axe', 'firewood', 'supplies', 'kitWood', 'firepit', 'kitSigns', 'kitTents', 'kitLine', 'kitBoat', 'kitDock', 'kitLandmarks', 'kitLake']);
 
 function toLambert(root, Lambert) {
   const converted = new Map();

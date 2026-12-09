@@ -178,10 +178,12 @@ const LAND = {
   Tower: [0.003, 0, -0.05], Tower_Ladder: [0.128, 2.628, 0], Cabin: [0.561, 0.911, -0.04], Dead_Tree: [0.363, -0.545, -0.08],
   Ritual_Stones: [-0.045, -0.195, -0.12], Ritual_Effigy: [0.001, -0.012, -0.02], Ritual_Ground: [-0.408, -0.123, -0.02],
   Trail_Board: [0.08, 0.051, -0.1], Fallen_Pine: [-0.53, 0, -0.642],
+  Dock_Deck: [0, 0.001, 0.18], Dock_Piles: [0, 0.032, -2.4],
+  Boat_Hull: [-0.008, -0.025, 0.1],
 };
 /** Places one landmark piece in the current frame; runs `build` (the procedural stand-in) and returns null when the model is missing. */
-function land(b, name, build) {
-  const source = b.models.get('kitLandmarks')?.getObjectByName(`Land_${name}`);
+function land(b, name, build, kit = 'kitLandmarks', piece = `Land_${name}`) {
+  const source = b.models.get(kit)?.getObjectByName(piece);
   if (!source) {
     build?.();
     return null;
@@ -633,13 +635,32 @@ function watchtower(b) {
   b.reserve(0, 0, 4.5);
 }
 
+// Shore dressing from kit_lake.glb: [piece, x, z, yaw, lift above the ground (or the deck), on the deck]. No colliders, so
+// everything walkable stays low; reeds keep out of the view from under the boat and everything keeps off the Watcher's stand points.
+export const LAKE_DRESSING = [
+  ...[[1, -26.8, -24.1, 1.9], [2, -27.6, -35.3, 1.4], [2, -28.0, -19.5, 2.4], [1, -31.8, -43.1, 0.5], [2, -55.1, -43.3, 2.6], [1, -45.0, -47.3, 0.1]]
+    .map(([n, x, z, ry]) => [`Lake_Bank_${n}`, x, z, ry, -0.07]),
+  ...[[1, -26.7, -27.4, 0.4], [2, -27.2, -33.4, 2.0], [2, -28.8, -18.1, 4.1], [1, -34.4, -44.6, 1.2], [1, -62.6, -34.1, 5.0], [2, -51.1, -45.6, 0.7]]
+    .map(([n, x, z, ry]) => [`Lake_Rocks_${n}`, x, z, ry, -0.04]),
+  ...[[1, -56.8, -40.4, 0.3], [2, -62.4, -27.2, 1.1], [1, -61.8, -20.2, 2.2], [1, -52.0, -46.0, 4.0], [2, -39.0, -46.4, 0.9], [1, -59.4, -17.4, 5.2],
+    [2, -37.8, -9.0, 1.8], [1, -61.4, -42.6, 3.0], [2, -55.6, -42.8, 2.7]]
+    .map(([n, x, z, ry]) => [`Lake_Reeds_${n}`, x, z, ry, -0.03]),
+  ...[[1, -29.1, -39.9, 0.9], [2, -27.4, -21.6, 2.3], [1, -43.6, -47.2, 0.2], [2, -63.2, -30.4, 1.5]]
+    .map(([n, x, z, ry]) => [`Lake_Branch_${n}`, x, z, ry, -0.02]),
+  ['Lake_Jacket', -23.9, -31.4, 2.1, 0],
+  ['Lake_TackleBox', -31.0, -29.42, 0.25, 0, true],
+  ['Lake_Mug', -31.45, -29.55, 2.4, 0, true],
+  ['Lake_Bucket', -30.4, -29.45, 0, 0, true],
+  ['Lake_Rod', -28.9, -29.35, 0.06, 0, true],
+];
+
 function lake(b) {
   // Dock reaching west from the east shore.
   b.frame(-28.5, -30, 0, WATER_Y);
-  if (!b.place('kitDock', null, 0, 0.18, 0, { piece: 'Dock_Deck' })) b.put('box', C.wood, 0, 0.3, 0, 9, 0.1, 1.6);
-  if (!b.place('kitDock', null, 0, -2.4, 0, { piece: 'Dock_Piles' })) {
+  land(b, 'Dock_Deck', () => b.put('box', C.wood, 0, 0.3, 0, 9, 0.1, 1.6), 'kitDock', 'Dock_Deck');
+  land(b, 'Dock_Piles', () => {
     for (const x of [-4.2, -1.4, 1.4, 4.2]) for (const z of [-0.8, 0.8]) b.put('cyl', C.darkWood, x, -1, z, 0.16, 2.8, 0.16);
-  }
+  }, 'kitDock', 'Dock_Piles');
   // The GLB flame alone is a 2 cm speck from shore; a mantle glow inside the glass keeps the old beacon.
   if (b.place('lantern', () => b.group(LANTERN(true), -4, 0.35, 0.5), -4, 0.35, 0.5)) b.put('glowIco', C.warm, -4, 0.48, 0.5, 0.075, 0.085, 0.075);
   b.platform(0, 0, 9, 1.6, 0.35);
@@ -647,18 +668,33 @@ function lake(b) {
 
   // An upturned rowboat on the shore.
   b.frame(-31, -12, 0.6); // propped on stones: room to crawl under (src/player/Hiding.js)
-  if (!b.place('kitBoat', null, 0, 0.1, 0, { piece: 'Boat_Hull' })) b.put('prism', C.boat, 0, 0.3, 0, 1.3, 0.5, 3.2);
-  b.place('kitBoat', null, 1.7, 0, 0.3, { ry: 1.35, piece: 'Boat_Oar' });
-  for (const [x, z] of [[-0.6, -1.1], [0.6, -1.1], [-0.6, 1.1], [0.6, 1.1]]) b.put('ico', C.stone, x, 0.15, z, 0.3, 0.32, 0.3, x * z);
+  land(b, 'Boat_Hull', () => b.put('prism', C.boat, 0, 0.3, 0, 1.3, 0.5, 3.2), 'kitBoat', 'Boat_Hull');
+  for (const [x, z] of [[-0.6, -1.1], [0.6, -1.1], [-0.6, 1.1], [0.6, 1.1]]) {
+    b.place('kitLake', () => b.put('ico', C.stone, x, 0.15, z, 0.3, 0.32, 0.3, x * z), x, -0.03, z, { ry: x * z * 3, piece: 'Lake_Stone', inst: true });
+  }
   b.box(0, 0, 1.3, 3.2);
   b.reserve(0, 0, 2);
+  b.follow();
+  b.place('kitBoat', null, 1.7, 0, 0.3, { ry: 1.35, piece: 'Boat_Oar' });
+  b.place('kitBoat', null, -1.5, 0, 0.7, { ry: -1.2, piece: 'Boat_OarBroken' });
 
   // A pair of shoes set neatly at the water's edge, and bare prints walking into the lake.
   const shoes = [-36.6, -12.4];
   const toLake = face(shoes[0], shoes[1], LAKE.x, LAKE.z);
-  b.frame(shoes[0], shoes[1], toLake).follow();
-  for (const x of [-0.12, 0.12]) b.put('box', 0x3a3230, x, 0.05, 0, 0.1, 0.1, 0.27);
+  // The ground here is 0.6 m under the surface, so they stand on a flat rock that just breaks the water. No collider.
+  b.frame(shoes[0], shoes[1], toLake, WATER_Y);
+  b.place('kitLake', () => {
+    b.put('cyl', 0x34352f, 0, -0.38, 0, 0.58, 0.9, 0.46, 0.4);
+    for (const [x, z, s] of [[-0.3, 0.12, 0.55], [0.28, -0.14, 0.62], [0.05, 0.27, 0.4]]) b.put('ico', 0x2c2d28, x, -0.5, z, s, s * 0.7, s, x * 9);
+  }, 0, -0.92, 0, { piece: 'Lake_ShoeRock' });
+  for (const x of [-0.12, 0.12]) b.put('box', 0x3a3230, x, 0.12, 0, 0.1, 0.1, 0.27);
   footprints(b, [[-34.6, -6.5], [-36.5, -12], [-39.3, -18.2]], { stride: 0.7, length: 0.25, width: 0.1 });
+
+  for (const [piece, x, z, ry, lift, deck] of LAKE_DRESSING) {
+    b.frame(0, 0, 0, deck ? WATER_Y + 0.35 : 0);
+    if (!deck) b.follow();
+    b.place('kitLake', null, x, lift, z, { ry, piece, inst: true });
+  }
 }
 
 function ritual(b) {

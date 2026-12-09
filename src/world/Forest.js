@@ -86,6 +86,8 @@ export class Forest {
     const grass = new THREE.Color(0x343c24);
     const dirt = new THREE.Color(0x4a3a28);
     const mud = new THREE.Color(0x241e17);
+    const silt = new THREE.Color(0x4a4230);
+    const wet = new THREE.Color(0x15110d);
     const c = new THREE.Color();
     for (let i = 0; i < position.count; i++) {
       const x = position.getX(i);
@@ -96,7 +98,15 @@ export class Forest {
       c.copy(floor).multiplyScalar(0.7 + (1 - shade) * 0.6 * (0.6 + 0.8 * noise(x / 3.1, z / 3.1)));
       c.lerp(grass, 1 - smoothstep(-4, 4, siteDistance(x, z)));
       c.lerp(dirt, (1 - smoothstep(0.6, 1.8, trailDistance(x, z))) * (0.75 + 0.25 * noise(x * 1.3, z * 1.3)));
-      c.lerp(mud, 1 - smoothstep(LAKE.r - 1, LAKE.r + 3, Math.hypot(x - LAKE.x, z - LAKE.z)));
+      const fromLake = Math.hypot(x - LAKE.x, z - LAKE.z);
+      c.lerp(mud, 1 - smoothstep(LAKE.r - 1, LAKE.r + 3, fromLake));
+      // Shoreline: a dark wet line at the water's edge, paler silt in the shallows below it, mud again in the deep.
+      if (fromLake < LAKE.r + 14) {
+        const above = position.getY(i) - WATER_Y;
+        const shallows = smoothstep(0.05, -0.2, above) * smoothstep(-1.5, -0.6, above);
+        c.lerp(silt, shallows * (1 - smoothstep(LAKE.r + 0.5, LAKE.r + 3.5, fromLake)));
+        c.lerp(wet, 1 - smoothstep(0, 0.35, Math.abs(above - 0.05)));
+      }
       c.toArray(colors, i * 3);
     }
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -104,10 +114,23 @@ export class Forest {
     const ground = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ vertexColors: true }));
     ground.matrixAutoUpdate = false;
 
+    // Clear in the shallows, dense over the deep. The rim fades out because on the south side the ground lies below
+    // the water level past the disc, where a hard edge would hang in the air.
+    const radius = LAKE.r + 2.5;
+    const surface = new THREE.RingGeometry(0, radius, 96, 28).rotateX(-Math.PI / 2);
+    const at = surface.attributes.position;
+    const tint = new Float32Array(at.count * 4).fill(1);
+    for (let i = 0; i < at.count; i++) {
+      const depth = WATER_Y - heightAt(LAKE.x + at.getX(i), LAKE.z + at.getZ(i));
+      const rim = 1 - smoothstep(radius - 1.5, radius, Math.hypot(at.getX(i), at.getZ(i)));
+      tint[i * 4 + 3] = (0.55 + 0.42 * smoothstep(0, 1.5, depth)) * rim;
+    }
+    surface.setAttribute('color', new THREE.BufferAttribute(tint, 4));
     const water = new THREE.Mesh(
-      new THREE.CircleGeometry(LAKE.r + 2.5, 48).rotateX(-Math.PI / 2),
-      new THREE.MeshPhongMaterial({ color: 0x08111e, specular: 0x5a6a8a, shininess: 80 }),
+      surface,
+      new THREE.MeshPhongMaterial({ color: 0x08111e, specular: 0x5a6a8a, shininess: 80, vertexColors: true, transparent: true, depthWrite: false }),
     );
+    water.name = 'water';
     water.position.set(LAKE.x, WATER_Y, LAKE.z);
     water.updateMatrix();
     water.matrixAutoUpdate = false;

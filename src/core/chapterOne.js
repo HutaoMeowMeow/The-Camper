@@ -35,7 +35,7 @@ export const POINTS = [
   { id: 'lake.trail', kind: 'zone', x: -17.6, z: -21.6, r: 5 },
   { id: 'doorway', kind: 'spot', x: 28, z: 68, y: 1.2, r: 8, title: 'A doorway', text: 'A door frame, standing on its own. The door is ajar.' },
   { id: 'shoe', kind: 'spot', x: -20.4, z: 63.6, y: 0.05, r: 4, title: 'A single shoe', text: 'One shoe. Just the one.' },
-  { id: 'shoes', kind: 'spot', x: -36.6, z: -12.4, y: 0.05, r: 4, title: 'Shoes by the water', text: 'Set side by side. The prints keep going, into the lake.' },
+  { id: 'shoes', kind: 'spot', x: -36.6, z: -12.4, y: 0.73, r: 4, title: 'Shoes by the water', text: 'Set side by side. The prints keep going, into the lake.' },
   { id: 'ritual', kind: 'spot', x: 72, z: 50, y: 1, r: 12, title: 'A scorched clearing', text: 'Candles, still burning. Someone was here tonight.' },
   { id: 'deadTree', kind: 'spot', x: -92, z: 7, y: 3, r: 10, title: 'The dead tree', text: 'Strips of cloth tied to every branch.' },
   { id: 'cabin', kind: 'spot', x: 58, z: -36, y: 1.5, r: 14, title: 'The cabin', text: 'The door hangs open. A lamp burns inside.' },
