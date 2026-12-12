@@ -88,9 +88,14 @@ export const PLANT_GEOMETRY = {
   fern,
   grass,
 };
+// Second variant of each tree type: same procedural stand-in, different GLB (models.js).
+for (const kind of ['pine', 'spruce', 'birch', 'dead']) PLANT_GEOMETRY[`${kind}B`] = PLANT_GEOMETRY[kind];
 
 /** Which plant kinds sway like tall trees vs. low ground cover. */
-export const TALL_PLANTS = ['pine', 'spruce', 'birch', 'dead'];
+export const TALL_PLANTS = ['pine', 'spruce', 'birch', 'dead', 'pineB', 'spruceB', 'birchB', 'deadB'];
+
+/** Picks variant A or B from the position alone, so the placement RNG sequence is untouched. */
+const variant = (kind, x, z) => (Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1 < 0.5 ? kind : `${kind}B`);
 
 const tint = (rand, base = 1) => {
   const v = base * (0.78 + rand() * 0.4);
@@ -136,7 +141,7 @@ export function scatterVegetation(batcher, colliders, clear, rand) {
           : pick < 0.4 + north ? 'spruce'
           : 'pine';
         const scale = (kind === 'birch' ? 0.85 : 0.8) + rand() * 0.55;
-        plantTree(batcher, colliders, kind, x, z, scale, rand() * TAU, tint(rand), [(rand() - 0.5) * 0.07, (rand() - 0.5) * 0.07]);
+        plantTree(batcher, colliders, variant(kind, x, z), x, z, scale, rand() * TAU, tint(rand), [(rand() - 0.5) * 0.07, (rand() - 0.5) * 0.07]);
       } else if (r < p + 0.12) {
         batcher.add('bush', x, heightAt(x, z) - 0.05, z, 0.8 + rand() * 0.8, 0.7 + rand() * 0.7, 0.8 + rand() * 0.8, rand() * TAU, 0, 0, tint(rand));
       } else if (r < p + 0.16) {
@@ -173,6 +178,42 @@ export function scatterVegetation(batcher, colliders, clear, rand) {
         const s = 0.7 + rand() * 0.9;
         batcher.add('fern', x, y, z, s, s, s, rand() * TAU, 0, 0, tint(rand));
       }
+    }
+  }
+}
+
+/** Hiding views (boat, tent): low decor stays well clear so their sight cones are never blocked. */
+const HIDE_SPOTS = [[-31, -12], [-58.5, 60.5]];
+
+/**
+ * Purely decorative ground detail on its own RNG stream (never touches scatterVegetation's), with no colliders.
+ * Kinds that failed to load (not defined on the batcher) are skipped. Mushrooms and moss are under 0.15 m tall.
+ */
+export function scatterDecor(batcher, clear, rand) {
+  const reserved = (x, z) => clear.some((c) => (x - c.x) ** 2 + (z - c.z) ** 2 < c.r ** 2);
+  const CELL = 3.5;
+  for (let gx = -WORLD_HALF; gx < WORLD_HALF; gx += CELL) {
+    for (let gz = -WORLD_HALF; gz < WORLD_HALF; gz += CELL) {
+      const x = gx + rand() * CELL;
+      const z = gz + rand() * CELL;
+      const r = rand();
+      const rot = rand() * TAU;
+      const s = 0.7 + rand() * 0.6;
+      const shade = canopy(x, z);
+      const y = heightAt(x, z);
+      if (siteDistance(x, z) < 0 || trailDistance(x, z) < 1.1 || reserved(x, z)) continue;
+      if (Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r + 1.5 || y < -0.15) continue;
+      const nearHide = HIDE_SPOTS.some(([hx, hz]) => Math.hypot(x - hx, z - hz) < 30);
+      let kind = null;
+      let size = s;
+      if (r < 0.1) kind = 'decorMoss';
+      else if (r < 0.16) kind = 'decorMushrooms';
+      else if (nearHide) continue;
+      else if (r < 0.16 + 0.1 * shade) { kind = 'decorBracken'; size = 0.5 + rand() * 0.3; }
+      else if (r < 0.16 + 0.1 * shade + 0.015) kind = 'decorPile';
+      else if (r < 0.16 + 0.1 * shade + 0.025) kind = 'decorRoots';
+      if (!kind || !batcher.kinds.has(kind)) continue;
+      batcher.add(kind, x, y - 0.03, z, size, size, size, rot, 0, 0, new THREE.Color().setScalar(0.78 + rand() * 0.4));
     }
   }
 }

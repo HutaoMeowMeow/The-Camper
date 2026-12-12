@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { addWind, windTime } from './atmosphere.js';
 import { createCollider } from './collision.js';
+import { applyGroundLook } from './groundLook.js';
 import { InstanceBatcher } from './InstanceBatcher.js';
 import { instancedModel } from './models.js';
 import { Builder, SHAPES, buildProps } from './props.js';
 import { LAKE, SITES, WATER_Y, WORLD_HALF, canopy, groundHeight, heightAt, mulberry32, noise, siteDistance, smoothstep, trailDistance } from './terrain.js';
-import { PLANT_GEOMETRY, TALL_PLANTS, scatterVegetation } from './vegetation.js';
+import { PLANT_GEOMETRY, TALL_PLANTS, scatterDecor, scatterVegetation } from './vegetation.js';
 
 const FOG_COLOR = 0x0b1424;
 const FOG_DENSITY = 0.03;
@@ -38,6 +39,7 @@ export class Forest {
     const clear = [];
     buildProps(new Builder({ batcher: this.batcher, colliders: this.colliders, platforms: this.platforms, clear, lights, models, scene }));
     scatterVegetation(this.batcher, this.colliders, clear, mulberry32(20261128));
+    scatterDecor(this.batcher, clear, mulberry32(20261129)); // own stream: the vegetation placement above must not shift
     this.batcher.flush(scene);
 
     this.buildTerrain();
@@ -65,6 +67,21 @@ export class Forest {
       const material = glb ? addWind(glb.material.clone(), isTall ? 0.35 : 0.08, isTall ? 12 : 1) : isTall ? tall : low;
       const options = isTall ? { cull: TREE_CULL } : kind === 'grass' ? { cull: 30, chunk: 16 } : { cull: 45, chunk: 24 };
       this.batcher.define(kind, glb?.geometry ?? build(), material, options);
+    }
+
+    // Phase 3 decor: GLB-only, so a failed load just leaves it out (scatterDecor skips undefined kinds).
+    const floorKit = models.get('kitForestFloor');
+    const decor = {
+      decorBracken: instancedModel(models, 'decorBracken'),
+      decorMushrooms: instancedModel(models, 'decorMushrooms'),
+      decorMoss: instancedModel(models, 'decorMoss'),
+      decorPile: floorKit?.getObjectByName('BranchPile_A'),
+      decorRoots: floorKit?.getObjectByName('Roots_A'),
+    };
+    for (const [kind, part] of Object.entries(decor)) {
+      if (!part?.isMesh && !part?.geometry) continue;
+      if (Array.isArray(part.material)) continue;
+      this.batcher.define(kind, part.geometry, addWind(part.material.clone(), 0.08, 1), { cull: 40, chunk: 24 });
     }
 
     // Props: every shape in one white Lambert (colour comes per instance) plus a self-lit twin.
@@ -111,7 +128,7 @@ export class Forest {
     }
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geometry.computeVertexNormals();
-    const ground = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ vertexColors: true }));
+    const ground = new THREE.Mesh(geometry, applyGroundLook(new THREE.MeshLambertMaterial({ vertexColors: true }), { trailDistance, siteDistance, noise, canopy }));
     ground.matrixAutoUpdate = false;
 
     // Clear in the shallows, dense over the deep. The rim fades out because on the south side the ground lies below

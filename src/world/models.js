@@ -7,13 +7,21 @@
 const BASE = import.meta.env?.BASE_URL ?? '/';
 
 export const MODEL_URLS = {
-  pine: null,
-  spruce: null,
-  birch: null,
-  dead: null,
-  bush: null,
-  fern: null,
-  grass: null,
+  pine: `${BASE}models/plant_pine_a.glb`, // Phase 3 forest set (generate_forest_trees.py / _understory.py / _deadwood.py)
+  pineB: `${BASE}models/plant_pine_b.glb`,
+  spruceB: `${BASE}models/plant_spruce_b.glb`,
+  birchB: `${BASE}models/plant_birch_b.glb`,
+  deadB: `${BASE}models/plant_dead_b.glb`,
+  decorBracken: `${BASE}models/plant_bracken.glb`, // decor kinds are scattered by scatterDecor on its own RNG stream
+  decorMushrooms: `${BASE}models/plant_mushrooms.glb`,
+  decorMoss: `${BASE}models/plant_moss.glb`,
+  kitForestFloor: `${BASE}models/kit_forest_floor.glb`, // branch piles and roots (decor); logs, stumps, rocks are in the kit but unused
+  spruce: `${BASE}models/plant_spruce_a.glb`,
+  birch: `${BASE}models/plant_birch_a.glb`,
+  dead: `${BASE}models/plant_dead_a.glb`,
+  bush: `${BASE}models/plant_bush.glb`,
+  fern: `${BASE}models/plant_fern.glb`,
+  grass: `${BASE}models/plant_grass.glb`,
   tent: `${BASE}models/camping_tent.glb`, // used by one camp tent only (props.js camp())
   cabin: null,
   rangerStation: `${BASE}models/ranger_station.glb`, // hollow shell with door and window openings; colliders stay procedural
@@ -47,7 +55,7 @@ export const MODEL_URLS = {
 
 // Ordinary props are matte and mostly vertex-coloured: Lambert shades them cheaper than Standard on integrated GPUs.
 // The car, camcorder and lantern keep their PBR materials (glass, metal, emissive flame), as do the station, tent and watcher.
-const LAMBERT_MODELS = new Set(['backpack', 'sleepingBag', 'chair', 'cooler', 'axe', 'firewood', 'supplies', 'kitWood', 'firepit', 'kitSigns', 'kitTents', 'kitLine', 'kitBoat', 'kitDock', 'kitLandmarks', 'kitLake']);
+const LAMBERT_MODELS = new Set(['backpack', 'sleepingBag', 'chair', 'cooler', 'axe', 'firewood', 'supplies', 'kitWood', 'firepit', 'kitSigns', 'kitTents', 'kitLine', 'kitBoat', 'kitDock', 'kitLandmarks', 'kitLake', 'pine', 'pineB', 'spruce', 'spruceB', 'birch', 'birchB', 'dead', 'deadB', 'bush', 'fern', 'grass', 'decorBracken', 'decorMushrooms', 'decorMoss', 'kitForestFloor']);
 
 function toLambert(root, Lambert) {
   const converted = new Map();
